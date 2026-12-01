@@ -1,0 +1,23 @@
+# Production model: all training splits pooled, tested on every test split + unseen sets
+name: production
+protocol: Production
+target: all
+sources: [C, M, O, L, S, CA]
+dev: [C, M, O, L, S, CA]
+tests: [C, M, O, L, S, CA, I, N, W]
+lr: 1.0e-6
+weight_decay: 1.0e-6
+iters: 4000
+eval_every: 100
+test_every: 500
+batch_per_class: 3
+loss_weights: {cls: 1.0, simclr: 1.0, mse: 1.0}
+ssl_mlp_dim: 4096
+ssl_emb_dim: 256
+temperature: 0.1
+amp: true
+fp16_weights: false
+loader_workers: 2
+dev_max_videos_per_ds: 600
+test_max_videos_per_ds: 1000
+seeds: [0, 1, 2]

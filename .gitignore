@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Training outputs, checkpoints and tracking (large, local only)
+runs/
+mlflow/
+runs_queue.log
+*.pth
+*.pt
+
+# Deployed models live on Hugging Face (Netra-Lab/Netra-FAS); keep only their model.json here
+deploy/*/model.onnx
+
+# Real-world evaluation: per-image scores and the manifest name private images; keep only summaries
+results/realworld/*.csv
+results/realworld/production/*.csv
+
+# Built explainer page embeds dataset sample images; the source + build script are tracked
+results/pages/dinov2-model.html

@@ -1,0 +1,7 @@
+# E4 screen: dino_proto, 5 LODO targets, seed 0
+seeds: 0
+custom/configs/dino_proto_lodo_C.yaml
+custom/configs/dino_proto_lodo_M.yaml
+custom/configs/dino_proto_lodo_O.yaml
+custom/configs/dino_proto_lodo_L.yaml
+custom/configs/dino_proto_lodo_S.yaml

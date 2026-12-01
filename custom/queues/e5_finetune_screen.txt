@@ -1,0 +1,17 @@
+# e5_finetune screen: dino_lpft, dino_llrd, dino_lora; 5 LODO targets each, seed 0
+seeds: 0
+custom/configs/dino_lpft_lodo_C.yaml
+custom/configs/dino_llrd_lodo_C.yaml
+custom/configs/dino_lora_lodo_C.yaml
+custom/configs/dino_lpft_lodo_M.yaml
+custom/configs/dino_llrd_lodo_M.yaml
+custom/configs/dino_lora_lodo_M.yaml
+custom/configs/dino_lpft_lodo_O.yaml
+custom/configs/dino_llrd_lodo_O.yaml
+custom/configs/dino_lora_lodo_O.yaml
+custom/configs/dino_lpft_lodo_L.yaml
+custom/configs/dino_llrd_lodo_L.yaml
+custom/configs/dino_lora_lodo_L.yaml
+custom/configs/dino_lpft_lodo_S.yaml
+custom/configs/dino_llrd_lodo_S.yaml
+custom/configs/dino_lora_lodo_S.yaml

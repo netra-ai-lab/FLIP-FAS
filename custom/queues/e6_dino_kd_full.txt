@@ -1,0 +1,8 @@
+# E6 full protocol: dino_kd, 5 LODO targets + production, 3 seeds
+seeds: 0 1 2
+custom/configs/dino_kd_lodo_C.yaml
+custom/configs/dino_kd_lodo_M.yaml
+custom/configs/dino_kd_lodo_O.yaml
+custom/configs/dino_kd_lodo_L.yaml
+custom/configs/dino_kd_lodo_S.yaml
+custom/configs/dino_kd_production.yaml

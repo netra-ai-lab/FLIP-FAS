@@ -1,0 +1,8 @@
+# E5a full protocol: dino_lpft, 5 LODO targets + production, 3 seeds
+seeds: 0 1 2
+custom/configs/dino_lpft_lodo_C.yaml
+custom/configs/dino_lpft_lodo_M.yaml
+custom/configs/dino_lpft_lodo_O.yaml
+custom/configs/dino_lpft_lodo_L.yaml
+custom/configs/dino_lpft_lodo_S.yaml
+custom/configs/dino_lpft_production.yaml

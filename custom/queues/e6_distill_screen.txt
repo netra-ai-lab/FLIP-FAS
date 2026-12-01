@@ -1,0 +1,13 @@
+# e6 distillation screen: ViT-L teachers (5 LODO), ViT-B students (5 LODO), production teacher; seed 0
+seeds: 0
+custom/configs/dino_teacherL_lodo_C.yaml
+custom/configs/dino_teacherL_lodo_M.yaml
+custom/configs/dino_teacherL_lodo_O.yaml
+custom/configs/dino_teacherL_lodo_L.yaml
+custom/configs/dino_teacherL_lodo_S.yaml
+custom/configs/dino_kd_lodo_C.yaml
+custom/configs/dino_kd_lodo_M.yaml
+custom/configs/dino_kd_lodo_O.yaml
+custom/configs/dino_kd_lodo_S.yaml
+custom/configs/dino_teacherL_production.yaml
+custom/configs/dino_kd_lodo_L.yaml

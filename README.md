@@ -1,125 +1,101 @@
-<p align="center">
+# Netra-FAS: face anti-spoofing (liveness detection)
 
-  <h2 align="center"><strong>FLIP: Cross-domain Face Anti-spoofing with Language Guidance</strong></h2>
-  <h3 align="center"><strong>[ICCV 2023]</strong></h3>
+Netra-FAS decides whether a face image shows a real person or a presentation attack: a print, a replay on a phone or tablet, or a mask. It has two frozen production models, both exported to ONNX, plus the full training and evaluation pipeline.
 
-  <p align="center">
-    <a href="https://koushiksrivats.github.io"><strong> Koushik Srivatsan</strong></a>,
-    <a href="https://muzammal-naseer.netlify.app"><strong> Muzammal Naseer</strong></a>,
-    <a href="https://scholar.google.com/citations?user=2qx0RnEAAAAJ&hl=en"><strong> Karthik Nandakumar</strong></a>
-    <br>
-    <span style="font-size:1em; "><strong> MBZUAI, UAE</strong>.</span>
-  </p>
-</p>
+| model | backbone | parameters | threshold | real-world HTER |
+|---|---|---|---|---|
+| **FLIP** (recommended) | CLIP ViT-B/16 image encoder, FLIP-MCL recipe | 86.2M | 0.583 | **9.48 %** |
+| DINOv2 | DINOv2 ViT-B/14 with 4 registers, 3-seed weight soup | 85.7M | 0.832 | 12.10 % |
 
+- **What the score means:** HTER is the mean of the share of attacks accepted and the share of real faces rejected.
+- **How it was measured:**
+  - on our held-out real-world set (49,891 real and 2,922 attack images);
+  - with the threshold chosen on the source dev splits;
+  - scored once, after the models were frozen.
+- **Full numbers:** `results/realworld/production/summary.md`.
 
-<p align="center">
-  <a href="https://openaccess.thecvf.com/content/ICCV2023/papers/Srivatsan_FLIP_Cross-domain_Face_Anti-spoofing_with_Language_Guidance_ICCV_2023_paper.pdf" target='_blank'>
-    <img src="https://img.shields.io/badge/ICCV-Paper-blue.svg">
-  </a> 
+The ONNX files are on Hugging Face at [Netra-Lab/Netra-FAS](https://huggingface.co/Netra-Lab/Netra-FAS) (private). This repository holds the code, configs and result tables.
 
-  <a href="https://arxiv.org/pdf/2309.16649.pdf" target='_blank'>
-    <img src="https://img.shields.io/badge/arXiv-Paper-brown.svg">
-  </a>
-  
-  <a href="https://koushiksrivats.github.io/FLIP/" target='_blank'>
-    <img src=https://img.shields.io/badge/Project-Website-87CEEB">
-  </a>
+## Use a model
 
-  <!-- <a href="" target='_blank'>
-    <img src="https://badges.aleen42.com/src/youtube.svg">
-  </a> -->
-</p>
+The input is a face crop (as in the training data), resized to 224×224. The output is `p_real`; the face counts as real if `p_real >= threshold`.
 
+```python
+import json
+import numpy as np, onnxruntime as ort
+from PIL import Image
 
-
-##  Updates :loudspeaker:
-  - **28-09-2023**: Code released.
-
-
-
-## Highlights :star2:
-<p align="center">
-  <img src="./docs/static/images/flip_framework.png" align="center" width="90%">
-
-  <ol>
-  <li>We show that direct finetuning of a multimodal pre-trained ViT (e.g., CLIP image encoder) achieves better FAS generalizability without any bells and whistles.</li>
-  <li>We propose a new approach for robust cross-domain FAS by grounding the visual representation using natural language semantics. This is realized by aligning the image representation with an ensemble of text prompts (describing the class) during finetuning.</li>
-  <li>We propose a multimodal contrastive learning strategy, which enforces the model to learn more generalized features that bridge the FAS domain gap even with limited training data. This strategy leverages view-based image self-supervision and view-based cross-modal image-text similarity as additional constraints during the learning process.</li>
-  <li>Extensive experiments on three standard protocols demonstrate that our method significantly outperforms the state- of-the-art methods, achieving better zero-shot transfer performance than five-shot transfer of “adaptive ViTs”.</li>
-</ol>
-</p>
-
-
-## Instruction for code usage :page_facing_up:
-
-### Setup
-- Get Code
-```shell
- git clone https://github.com/koushiksrivats/FLIP.git
-```
-- Build Environment
-```shell
-cd FLIP
-conda env create -f environment.yml
-conda activate fas
+meta = json.load(open("deploy/FLIP/model.json"))
+img = Image.open("face.jpg").convert("RGB").resize((224, 224))
+x = (np.asarray(img, np.float32) / 255 - meta["input"]["mean"]) / meta["input"]["std"]
+x = x.transpose(2, 0, 1)[None].astype(np.float32)
+p = ort.InferenceSession("deploy/FLIP/model.onnx").run(None, {"image": x})[0][0]
+print("real" if p >= meta["threshold"] else "attack", p)
 ```
 
-### Dataset Pre-Processing
-Please refer to [datasets.md](docs/datasets.md) for acquiring and pre-processing the datasets.
+**Getting the model files:**
+- Download `model.onnx` into `deploy/FLIP/` or `deploy/DINOv2/`. `model.json` (threshold, preprocessing, checksums) is already in the repo.
+- Or download both folders with `hf download Netra-Lab/Netra-FAS --local-dir deploy`.
 
-### Training and Inference
-Please refer to [run.md](docs/run.md) for training and evaluating the models.
+**Checked:** this snippet gives the same scores as the evaluation pipeline on MSU dev images.
 
+## Results
 
-### Model Zoo
-Please refer to [model_zoo.md](docs/model_zoo.md) for the pre-trained models.
+**Real-world set** (`results/realworld/production/summary.md`):
 
+| model | HTER | attacks accepted (APCER) | real rejected (BPCER) | AUC |
+|---|---|---|---|---|
+| FLIP | **9.48** | **12.61** | 6.35 | 94.47 |
+| DINOv2 soup | 12.10 | 19.88 | **4.32** | 94.42 |
 
-## Results :chart_with_upwards_trend:
-<p align="center">
-  Cross Domain performance in Protocol 1
-  <img src="./docs/static/images/benchmark-1.png" align="center" width="90%">
-</p>
+- **FLIP lets fewer attacks through.** For example, it accepted 0 % of iPad replays against DINOv2's 50 %.
+- **DINOv2 rejects fewer real faces:** 13 % of the hard real faces against FLIP's 37 %.
+- **Neither model detects AI-generated faces.** Both accept 100 % of them. They are presentation-attack detectors, not deepfake detectors.
 
-<p align="center">
-  Cross Domain performance in Protocol 2
-  <img src="./docs/static/images/benchmark-2.png" align="center" width="90%">
-</p>
+**Leave-one-dataset-out** (`results/compare_full_seeds012.md`): train on 4 of CASIA, MSU, OULU, LCC, SiW (plus CelebA-Spoof), then test on the held-out one and on 3 unseen sets. Mean HTER over 3 seeds:
 
-<p align="center">
-  Cross Domain performance in Protocol 3
-  <img src="./docs/static/images/benchmark-3.png" align="center" width="90%">
-</p>
+| model | mean held-out | mean unseen (Replay, NUAA, Wild) |
+|---|---|---|
+| FLIP-MCL | 18.23 | **8.63** |
+| DINOv2 ViT-B | **9.01** | 11.97 |
 
+**Speed per face, batch 1, median** (`results/realworld/production/speed.json`; Xeon E5-2697 v4 and RTX 4070 Ti SUPER):
 
-## Visualizations :art:
-<p align="center">
-  <strong>Attention Maps on the spoof samples in MCIO datasets:</strong>
-  Attention highlights are on the spoof-specific clues such as paper texture (M), edges of the paper (C), and moire patterns (I and O).
-  <img src="./docs/static/images/attention_map_mcio.png" align="center" width="90%">
-</p>
+| model | ONNX CPU, 4 threads | ONNX GPU |
+|---|---|---|
+| FLIP | 210 ms | 3.7 ms |
+| DINOv2 | 246 ms | 3.4 ms |
 
-<p align="center">
-  <strong>Attention Maps on the spoof samples in WCS datasets:</strong>
-  Attention highlights are on the spoof-specific clues such as screen edges/screen reflection (W), wrinkles in printed cloth (C), and cut-out eyes/nose (S).
-  <img src="./docs/static/images/wcs_attention_map.png" align="center" width="90%">
-</p>
+**DINOv2 experiments that were not kept** (`custom/README.md`, section 4): FAS augmentation, the patch loss, the prototype loss, LP-FT, layer-wise LR decay, LoRA, and distillation from a ViT-L teacher.
 
+## Repository layout
 
-## Citation
-If you're using this work in your research or applications, please cite using this BibTeX:
-```bibtex
-  @InProceedings{Srivatsan_2023_ICCV,
-    author    = {Srivatsan, Koushik and Naseer, Muzammal and Nandakumar, Karthik},
-    title     = {FLIP: Cross-domain Face Anti-spoofing with Language Guidance},
-    booktitle = {Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)},
-    month     = {October},
-    year      = {2023},
-    pages     = {19685-19696}
-}
+```
+custom/            our pipeline: data prep, training (FLIP-MCL and DINOv2), evaluation, export
+  configs/         one YAML per experiment and target (generated by custom/scripts/make_configs.py)
+  queues/          run lists for custom/scripts/run_all.sh (pausable and resumable)
+  README.md        the full walkthrough: preprocessing, protocols, experiments, decisions
+deploy/<model>/    model.json for each production model (model.onnx is on Hugging Face)
+results/           comparison tables, real-world summaries, the DINOv2 explainer page source
+clip/ *.py data/   the upstream FLIP code (koushiksrivats/FLIP), unchanged
+docs/              upstream FLIP docs; its README is docs/FLIP_UPSTREAM_README.md
 ```
 
+## Reproduce
 
-## Acknowledgement :pray:
-Our code is built on top of the [few_shot_fas](https://github.com/hhsinping/few_shot_fas) repository. We thank the authors for releasing their code.
+All commands run from the repository root with the project venv. `custom/README.md` has the details.
+
+- **Datasets:** they are not in this repository. Put them in `../../datasets`, or set `FAS_DATASETS=/path/to/datasets`. Then run the preprocessing in `custom/README.md` §1.
+- **Train a queue:** `bash custom/scripts/resume.sh custom/queues/<queue>.txt`. Pause it with `bash custom/scripts/pause.sh`.
+- **Export the production models:** `python -m custom.export_production`.
+- **Evaluate on the real-world set:** `python -m custom.eval_production --accuracy --speed`. This set is private and not included.
+
+## Credits and licences
+
+- **FLIP code:** Srivatsan, Naseer and Nandakumar, "FLIP: Cross-domain Face Anti-spoofing with Language Guidance", ICCV 2023 ([koushiksrivats/FLIP](https://github.com/koushiksrivats/FLIP)). The upstream repository has no licence file.
+- **`clip/`:** OpenAI CLIP.
+- **DINOv2 weights:** loaded through timm (`vit_base_patch14_reg4_dinov2.lvd142m`, Apache-2.0).
+- **Face detector:** `custom/assets/face_detection_yunet_2023mar.onnx`, YuNet from the OpenCV model zoo.
+- **Training data:** CASIA-FASD, MSU-MFSD, OULU-NPU, LCC-FASD, SiW, CelebA-Spoof, Replay-Attack and NUAA, under their own terms. Several of them restrict commercial use.
+
+<!-- TODO: licence for this repository and for the trained models, after checking the FLIP and dataset terms. -->

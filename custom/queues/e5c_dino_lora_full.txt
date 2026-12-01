@@ -1,0 +1,8 @@
+# E5c full protocol: dino_lora, 5 LODO targets + production, 3 seeds
+seeds: 0 1 2
+custom/configs/dino_lora_lodo_C.yaml
+custom/configs/dino_lora_lodo_M.yaml
+custom/configs/dino_lora_lodo_O.yaml
+custom/configs/dino_lora_lodo_L.yaml
+custom/configs/dino_lora_lodo_S.yaml
+custom/configs/dino_lora_production.yaml

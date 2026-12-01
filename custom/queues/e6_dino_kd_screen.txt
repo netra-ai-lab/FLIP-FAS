@@ -1,0 +1,7 @@
+# E6 screen: dino_kd, 5 LODO targets, seed 0
+seeds: 0
+custom/configs/dino_kd_lodo_C.yaml
+custom/configs/dino_kd_lodo_M.yaml
+custom/configs/dino_kd_lodo_O.yaml
+custom/configs/dino_kd_lodo_L.yaml
+custom/configs/dino_kd_lodo_S.yaml

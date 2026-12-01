@@ -1,0 +1,1111 @@
+<title>DINOv2 Liveness Model</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a sticky part index on the left (desktop) and one reading column (~70ch) on the right;
+   figures may run wider than the prose. Parts follow the order Architecture -> Training -> Data -> Final model. */
+:root {
+  --page: #f5f6f8;
+  --surface: #fcfcfb;
+  --ink: #14181f;
+  --ink-2: #4b5462;
+  --muted: #7d8590;
+  --line: #e1e4e9;
+  --axis: #c3c8cf;
+  --dino: #2a78d6;
+  --dino-wash: #e7f0fb;
+  --flip: #959ca6;
+  --real: #1baf7a;
+  --attack: #e34948;
+  --code-bg: #eceff3;
+  --f-head: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --f-ui: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --f-code: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #111318; --surface: #1a1d22; --ink: #eef0f3; --ink-2: #c0c6cf; --muted: #8a919b; --line: #2c3038; --axis: #3c424b;
+    --dino: #3987e5; --dino-wash: #1a2a3e; --flip: #7b838e; --real: #199e70; --attack: #e66767; --code-bg: #23272e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #111318; --surface: #1a1d22; --ink: #eef0f3; --ink-2: #c0c6cf; --muted: #8a919b; --line: #2c3038; --axis: #3c424b;
+  --dino: #3987e5; --dino-wash: #1a2a3e; --flip: #7b838e; --real: #199e70; --attack: #e66767; --code-bg: #23272e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  background: var(--page); color: var(--ink); margin: 0;
+  font: 400 17px/1.7 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 72px;
+}
+.shell { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; }
+@media (max-width: 920px) { .shell { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+/* index */
+.index { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; padding-top: 40px; font: 500 14px/1.45 var(--f-ui); max-height: 100vh; overflow-y: auto; }
+.index ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+.index ol ol { gap: 4px; margin-top: 6px; }
+.index a { color: var(--ink-2); text-decoration: none; display: block; padding: 2px 0; }
+.index > ol > li > a { color: var(--ink); font-weight: 600; }
+.index ol ol a { font-weight: 500; color: var(--muted); padding-left: 12px; border-left: 1px solid var(--line); }
+.index a:hover, .index a:focus-visible { color: var(--dino); }
+.index a:focus-visible, a:focus-visible { outline: 2px solid var(--dino); outline-offset: 2px; }
+@media (max-width: 920px) {
+  .index { position: static; padding-top: 0; max-height: none; border-bottom: 1px solid var(--line); padding-block: 16px 20px; order: 2; }
+  .index ol { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 20px; }
+  .index ol ol { display: none; }
+  main { order: 3; }
+  .hero { order: 1; }
+}
+
+main { min-width: 0; }
+h1, h2, h3, h4 { font-family: var(--f-head); line-height: 1.15; text-wrap: balance; margin: 0; color: var(--ink); }
+h1 { font-size: clamp(2.3rem, 5.4vw, 3.6rem); font-weight: 700; letter-spacing: -0.025em; }
+h2 { font-size: clamp(1.7rem, 3.4vw, 2.2rem); font-weight: 700; letter-spacing: -0.015em; }
+h3 { font-size: 1.28rem; font-weight: 600; letter-spacing: -0.005em; }
+h4 { font-size: 1.02rem; font-weight: 600; }
+p { margin: 0; }
+.prose { max-width: 70ch; display: grid; gap: 14px; align-content: start; }
+.prose ul, .prose ol { margin: 0; padding-left: 1.25em; display: grid; gap: 6px; }
+a { color: var(--dino); }
+code { font-family: var(--f-code); font-size: 0.8em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+.num { font-variant-numeric: tabular-nums; }
+.ui { font-family: var(--f-ui); }
+
+/* hero */
+.hero { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 48px; align-items: center; padding-block: 48px 40px; border-bottom: 1px solid var(--line); }
+@media (max-width: 920px) { .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-block: 32px 28px; } }
+.hero .lede { font-size: 1.16rem; color: var(--ink-2); max-width: 54ch; }
+.hero .meta { font: 500 14px/1.5 var(--f-ui); color: var(--muted); }
+.hero-text { display: grid; gap: 18px; }
+.specs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); margin-top: 6px; }
+.specs div { padding: 12px 14px 0 0; display: grid; gap: 2px; }
+.specs dt { font: 500 13px/1.3 var(--f-ui); color: var(--muted); }
+.specs dd { margin: 0; font: 600 1.05rem/1.3 var(--f-ui); }
+@media (max-width: 520px) { .specs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.patchfig { margin: 0; display: grid; gap: 10px; }
+.patchfig svg { width: 100%; height: auto; display: block; }
+
+/* parts */
+.part { padding-top: 64px; display: grid; gap: 28px; scroll-margin-top: 8px; }
+.part-head { display: grid; gap: 10px; padding-bottom: 6px; }
+.part-no { font: 600 15px/1 var(--f-ui); color: var(--dino); }
+.part-head p { color: var(--ink-2); max-width: 66ch; font-size: 1.06rem; }
+.sub { display: grid; gap: 16px; scroll-margin-top: 8px; padding-top: 18px; }
+
+figure { margin: 0; }
+.fig { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.fig > ul { margin: 0; }
+.fig svg { display: block; width: 100%; height: auto; }
+.fig figcaption { font: 400 14px/1.55 var(--f-ui); color: var(--ink-2); max-width: 86ch; }
+.scroll { overflow-x: auto; min-width: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font: 500 13px/1.4 var(--f-ui); color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sw.line { height: 3px; width: 16px; border-radius: 2px; }
+
+svg text { font-family: var(--f-ui); }
+.t { fill: var(--ink-2); font-size: 12px; }
+.t-s { fill: var(--muted); font-size: 11px; }
+.t-b { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.t-code { fill: var(--ink-2); font: 11px var(--f-code); }
+.halo { paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.box { fill: var(--surface); stroke: var(--ink); stroke-width: 1.2; }
+.box-soft { fill: var(--dino-wash); stroke: var(--dino); stroke-width: 1.2; }
+.box-muted { fill: var(--code-bg); stroke: var(--axis); stroke-width: 1; }
+.wire { stroke: var(--ink-2); stroke-width: 1.4; fill: none; }
+.wire-d { stroke: var(--dino); stroke-width: 1.8; fill: none; }
+.grid-l { stroke: var(--line); stroke-width: 1; }
+.base-l { stroke: var(--axis); stroke-width: 1; }
+
+table { border-collapse: collapse; width: 100%; font: 400 14.5px/1.45 var(--f-ui); }
+th, td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 13px; white-space: nowrap; }
+td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.hl td { background: var(--dino-wash); }
+td.r b { color: var(--ink); }
+.pill { display: inline-block; font: 600 12px/1 var(--f-ui); padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.kept { background: var(--dino-wash); color: var(--dino); }
+.pill.drop { background: var(--code-bg); color: var(--ink-2); }
+.pill.base { background: var(--code-bg); color: var(--muted); }
+
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 22px; font: 400 15px/1.5 var(--f-ui); margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+@media (max-width: 560px) { .kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .kv dd { margin-bottom: 10px; } }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+.cols > * { min-width: 0; }
+.callout { border-left: 3px solid var(--dino); padding: 4px 0 4px 18px; max-width: 70ch; color: var(--ink); }
+
+/* samples */
+.samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.ds { display: grid; gap: 6px; font: 500 13px/1.35 var(--f-ui); }
+.ds .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.ds img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border-radius: 3px; background: #000; }
+.ds .lab { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; color: var(--muted); font-size: 12px; }
+.ds .lab span:first-child::before, .ds .lab span:last-child::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.ds .lab span:first-child::before { background: var(--real); }
+.ds .lab span:last-child::before { background: var(--attack); }
+
+/* protocol matrix */
+.matrix td, .matrix th { text-align: center; padding: 7px 4px; }
+.matrix td:first-child, .matrix th:first-child { text-align: left; padding-left: 0; white-space: nowrap; }
+.cell { display: inline-block; min-width: 44px; padding: 4px 6px; border-radius: 4px; font: 600 12px/1 var(--f-ui); }
+.c-src { background: var(--dino-wash); color: var(--dino); }
+.c-out { background: var(--ink); color: var(--surface); }
+.c-uns { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--axis); }
+
+/* tooltip */
+.tip { position: fixed; z-index: 20; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,0.12); border-radius: 6px; padding: 8px 10px; font: 400 13px/1.4 var(--f-ui); min-width: 120px; }
+.tip b { font-size: 15px; display: block; font-variant-numeric: tabular-nums; }
+.tip .k { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.tip .k i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+.hit { fill: transparent; cursor: default; }
+.hit:focus { outline: none; }
+.hit:focus-visible + .mark, .mark.on { opacity: 0.75; }
+
+footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font: 400 13.5px/1.5 var(--f-ui); max-width: 80ch; }
+</style>
+
+<div class="shell">
+
+<header class="hero">
+  <div class="hero-text">
+    <span class="meta">Face anti-spoofing study · status on 26 November 2026</span>
+    <h1>DINOv2 Liveness Model</h1>
+    <p class="lede">How our second liveness model works: the DINOv2 architecture it is built on, how we fine-tune it, the data it learns from, and what the finished model is and how well it does.</p>
+    <dl class="specs">
+      <div><dt>Backbone</dt><dd>ViT-B/14, 4 registers</dd></div>
+      <div><dt>Parameters</dt><dd class="num">85.7 million</dd></div>
+      <div><dt>Input</dt><dd>224 × 224 face</dd></div>
+      <div><dt>Tokens per face</dt><dd class="num">261</dd></div>
+      <div><dt>Compute per face</dt><dd class="num">≈ 23.5 GMACs</dd></div>
+      <div><dt>Decision</dt><dd>P(real) ≥ 0.949</dd></div>
+    </dl>
+  </div>
+  <figure class="patchfig">
+    <svg viewBox="0 0 520 300" role="img" aria-label="A real face from OULU-NPU resized to 224 pixels and cut into a 16 by 16 grid of 14 pixel patches; the patches become 256 tokens, joined by one CLS token and four register tokens.">
+      <image href="__IMG_O_0__" x="0" y="20" width="260" height="260" preserveAspectRatio="none"/>
+      <g id="hero-grid"></g>
+      <rect x="0" y="20" width="260" height="260" fill="none" stroke="var(--ink)" stroke-width="1"/>
+      <rect id="hero-pick" x="113.75" y="98.75" width="16.25" height="16.25" fill="none" stroke="var(--dino)" stroke-width="2.5"/>
+      <text x="0" y="12" class="t-s">224 px · 16 × 16 patches of 14 px</text>
+      <path d="M130 107 C 220 90, 260 60, 300 60" class="wire-d"/>
+      <g transform="translate(300,40)">
+        <rect x="0" y="0" width="34" height="40" rx="3" fill="var(--dino)"/>
+        <text x="17" y="25" text-anchor="middle" style="fill:var(--surface);font-size:11px;font-weight:700">CLS</text>
+        <g id="hero-reg"></g>
+        <g id="hero-tok"></g>
+        <text x="0" y="62" class="t-s">1 CLS + 4 registers + 256 patches</text>
+        <text x="0" y="78" class="t-s">each token is 768 numbers</text>
+        <text x="0" y="140" class="t-b">12 transformer blocks</text>
+        <text x="0" y="158" class="t">every token attends to every other</text>
+        <path d="M0 176 H 200" class="base-l"/>
+        <text x="0" y="200" class="t-b">CLS output → linear head</text>
+        <text x="0" y="218" class="t">two scores: attack, real</text>
+        <text x="0" y="250" style="fill:var(--real);font-size:16px;font-weight:700">P(real) = 0.98 → accept</text>
+      </g>
+    </svg>
+  </figure>
+</header>
+
+<nav class="index" aria-label="Contents">
+  <ol>
+    <li><a href="#architecture">1. Architecture</a>
+      <ol>
+        <li><a href="#a-overview">The whole network</a></li>
+        <li><a href="#a-tokens">Patches and tokens</a></li>
+        <li><a href="#a-block">Inside one block</a></li>
+        <li><a href="#a-registers">Why registers</a></li>
+        <li><a href="#a-params">Where the parameters are</a></li>
+        <li><a href="#a-pretrain">How DINOv2 learned</a></li>
+      </ol></li>
+    <li><a href="#training">2. How we train it</a>
+      <ol>
+        <li><a href="#t-step">One training step</a></li>
+        <li><a href="#t-recipe">The recipe</a></li>
+        <li><a href="#t-lr">Learning-rate schedule</a></li>
+        <li><a href="#t-select">Choosing the checkpoint</a></li>
+        <li><a href="#t-tried">What we tried</a></li>
+      </ol></li>
+    <li><a href="#data">3. The data</a>
+      <ol>
+        <li><a href="#d-sets">Nine datasets</a></li>
+        <li><a href="#d-protocols">Two protocols</a></li>
+        <li><a href="#d-sampling">How often each is seen</a></li>
+      </ol></li>
+    <li><a href="#final">4. The final model</a>
+      <ol>
+        <li><a href="#f-what">What it is</a></li>
+        <li><a href="#f-inference">How it makes a decision</a></li>
+        <li><a href="#f-results">How well it does</a></li>
+        <li><a href="#f-reading">Strengths and weaknesses</a></li>
+        <li><a href="#f-cost">Cost on a CPU</a></li>
+        <li><a href="#f-next">What comes next</a></li>
+      </ol></li>
+  </ol>
+</nav>
+
+<main>
+<!-- ================================================================= PART 1 -->
+<section class="part" id="architecture">
+  <div class="part-head">
+    <span class="part-no">Part 1</span>
+    <h2>The DINOv2 architecture</h2>
+    <p>DINOv2 is a Vision Transformer (ViT): it cuts an image into small squares, turns each square into a vector, and lets all the vectors exchange information over 12 identical layers. We use the base size (ViT-B) with 14-pixel patches and 4 register tokens, exactly as Meta released it, plus one small layer of our own on top.</p>
+  </div>
+
+  <div class="sub" id="a-overview">
+    <h3>The whole network</h3>
+    <figure class="fig">
+      <div class="scroll">
+        <svg viewBox="0 0 980 250" style="min-width:820px" role="img" aria-label="Data flow: image 3 by 224 by 224, patch embedding gives 256 by 768, add position and prepend 5 special tokens to get 261 by 768, 12 blocks keep 261 by 768, final layer norm, take CLS 768, linear head to 2 logits, softmax to P(real).">
+          <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink-2)"/></marker></defs>
+          <g id="ov"></g>
+        </svg>
+      </div>
+      <figcaption>Every stage with the shape of the data leaving it (bottom line of each box). Only the 768 numbers of the CLS token reach the decision; the 256 patch outputs and the 4 register outputs are computed and then dropped. Blue marks the parts we added or that hold our task-specific weights after fine-tuning: all of them are trained, but only the head is new.</figcaption>
+    </figure>
+    <div class="prose">
+      <p>Read it left to right. A 224 × 224 colour image becomes 256 patch vectors, five learned vectors are put in front of them, and the 261 vectors pass through 12 transformer blocks that keep their number and size. A final LayerNorm tidies the output, the first vector (CLS) is taken as the summary of the face, and our linear head maps those 768 numbers to two scores. A softmax turns the scores into P(real).</p>
+    </div>
+  </div>
+
+  <div class="sub" id="a-tokens">
+    <h3>Patches and tokens</h3>
+    <div class="prose">
+      <p><b>Patch embedding.</b> One convolution with a 14 × 14 kernel and stride 14 does the cutting and the projection in a single step: each non-overlapping 14 × 14 × 3 square (588 pixel values) is multiplied by learned weights to give a 768-number vector. At 224 px that is a 16 × 16 grid, so 256 patch tokens. The layer has 452,352 parameters.</p>
+      <p><b>Position.</b> A transformer has no built-in sense of where a token came from, so a learned position vector is added to each patch token. DINOv2 was pretrained at 518 px (a 37 × 37 grid, 1,369 positions); when the model is built at 224 px the position table is resized by interpolation to 16 × 16 = 256 positions. In this variant only the patches get positions; the special tokens do not.</p>
+      <p><b>Special tokens.</b> In front of the patches sit one CLS token and four register tokens, all learned vectors that are the same for every image. They carry no pixels; they are workspace. Over the 12 blocks the CLS token collects a summary of the face, and that summary is what we classify.</p>
+    </div>
+  </div>
+
+  <div class="sub" id="a-block">
+    <h3>Inside one transformer block</h3>
+    <figure class="fig">
+      <div class="scroll">
+        <svg viewBox="0 0 900 478" style="min-width:700px" role="img" aria-label="One block: input tokens go through LayerNorm, 12-head self-attention and LayerScale, and are added back to the input; then LayerNorm, an MLP that expands 768 to 3072 and back, and LayerScale, added back again.">
+          <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink-2)"/></marker></defs>
+          <g id="blk"></g>
+        </svg>
+      </div>
+      <figcaption>The same block is repeated 12 times with different weights. Each half is a residual branch: it computes a change and adds it to the tokens, so information can also pass a block untouched. Parameter counts are per block; 7.09 million in total.</figcaption>
+    </figure>
+    <div class="cols">
+      <div class="prose">
+        <h4>Self-attention: tokens talk to each other</h4>
+        <p>Each token is projected into a query, a key and a value (one 768 → 2,304 layer). For every pair of tokens the query of one is compared with the key of the other; the scores, after a softmax, decide how much of each value a token takes in. This runs as 12 independent heads of 64 numbers each, so different heads can look for different relations, then a 768 → 768 layer merges them. With 261 tokens that is 68,121 token pairs per head per block. This is where the CLS token gathers evidence from the patches.</p>
+      </div>
+      <div class="prose">
+        <h4>MLP: each token thinks on its own</h4>
+        <p>The second half processes each token separately: expand 768 → 3,072, apply GELU, project back to 768. It holds two thirds of the block's parameters. <b>LayerScale</b> multiplies each branch's output by a learned per-channel factor (started near zero in pretraining), which keeps deep stacks stable. <b>LayerNorm</b> before each branch rescales every token to zero mean and unit variance.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sub" id="a-registers">
+    <h3>Why registers</h3>
+    <figure class="fig">
+      <div class="scroll">
+        <svg viewBox="0 0 900 250" style="min-width:700px" role="img" aria-label="Comparison: without registers, a few background patch tokens are taken over to store global information and become outliers; with four registers, that information goes to the registers and the patch tokens stay clean.">
+          <g id="regs"></g>
+        </svg>
+      </div>
+      <figcaption>Darcet et al. (ICLR 2024) found that large ViTs repurpose a few low-information background patches as scratch space, which shows up as patch tokens with very large norms and spiky attention maps. Four extra tokens give the model a place for that, at a cost of 4 tokens out of 261 (about 3% more compute).</figcaption>
+    </figure>
+    <div class="prose">
+      <p>For liveness this matters because the evidence is local: print dots, screen pixels, moiré and edges of a phone. If some background patches are hijacked for bookkeeping, the patch features there stop describing the image. With registers the patch tokens stay faithful to their pixels, which is also why the attention-weighted patch loss we tried in E3 was a reasonable idea on this backbone.</p>
+    </div>
+  </div>
+
+  <div class="sub" id="a-params">
+    <h3>Where the parameters are</h3>
+    <figure class="fig">
+      <svg viewBox="0 0 900 96" role="img" aria-label="85.7 million parameters: MLP layers 56.7 million (66 percent), attention 28.3 million (33 percent), patch embedding 0.45 million, position table 0.2 million, everything else under 0.1 million.">
+        <g id="pbar"></g>
+      </svg>
+      <div class="legend" id="plegend"></div>
+      <figcaption>Exact counts from the timm model: 85,727,232 backbone parameters plus 1,538 in our head. Compute follows the same split: about 22.3 GMACs in the linear layers and about 1.3 GMACs in the attention products, per face.</figcaption>
+    </figure>
+  </div>
+
+  <div class="sub" id="a-pretrain">
+    <h3>How DINOv2 learned before we touched it</h3>
+    <figure class="fig">
+      <div class="scroll">
+        <svg viewBox="0 0 900 300" style="min-width:720px" role="img" aria-label="Pretraining: one image gives two large crops and several small crops; the student network sees all crops with some patches masked; the teacher, an average of past student weights, sees only the large crops; the student is trained to match the teacher's image-level and patch-level outputs.">
+          <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink-2)"/></marker></defs>
+          <g id="pre"></g>
+        </svg>
+      </div>
+      <figcaption>Self-distillation without labels (Oquab et al., 2023). The teacher is never trained directly; its weights are a slowly moving average of the student's. This is how the backbone learned general visual features from 142 million curated images (LVD-142M) before it ever saw a spoof.</figcaption>
+    </figure>
+    <div class="prose">
+      <p>There are no labels in pretraining. The student must give the same answer for a small crop of an image as the teacher gives for a large crop of the same image (the DINO loss, on the CLS token), and must predict the teacher's features for patches that were hidden from it (the iBOT loss, on patch tokens). A third term (KoLeo) spreads features out so they don't collapse to one point. Meta trained a 1.1-billion-parameter ViT-g/14 this way and distilled the smaller sizes from it; the registers variant we use was retrained with the four extra tokens.</p>
+      <p>The result is a backbone whose features already separate textures, materials and lighting well. Our fine-tuning only has to teach it which of those differences mean "attack".</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= PART 2 -->
+<section class="part" id="training">
+  <div class="part-head">
+    <span class="part-no">Part 2</span>
+    <h2>How we train it</h2>
+    <p>We fine-tune the whole network, all 85.7 million parameters, on face anti-spoofing data. One training run is 4,000 steps and takes about 16 minutes of compute on one RTX 4070 Ti SUPER, plus the evaluations along the way.</p>
+  </div>
+
+  <div class="sub" id="t-step">
+    <h3>One training step</h3>
+    <figure class="fig">
+      <div class="scroll">
+        <svg viewBox="0 0 960 330" style="min-width:820px" role="img" aria-label="Training loop: the balanced sampler draws 3 real and 3 attack frames from each source, they are augmented, passed through DINOv2 and the head, cross-entropy against the labels gives the loss, gradients are clipped and AdamW updates backbone and head with different learning rates; every 100 steps the dev sets are scored and the best model is saved with its threshold.">
+          <defs><marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink-2)"/></marker></defs>
+          <g id="loop"></g>
+        </svg>
+      </div>
+      <figcaption>The top row runs 4,000 times. The bottom row runs every 100 steps and decides which version of the model we keep. Test sets never enter this loop.</figcaption>
+    </figure>
+    <ol class="prose">
+      <li><b>Sample.</b> 3 real and 3 attack frames from every source dataset: 36 images in production (6 sources), 30 in a LODO run (5 sources). Each small dataset gets the same share of every batch as CelebA-Spoof. Which frames are drawn depends only on the seed, the step number and the slot, so a paused run continues with exactly the batches it would have seen.</li>
+      <li><b>Augment.</b> Resize to 224 × 224, random horizontal flip, rotation up to ±10°, brightness up to ±20%, ImageNet normalisation. Nothing that changes the label.</li>
+      <li><b>Forward.</b> Through DINOv2 and the head in bfloat16 mixed precision; two logits per image.</li>
+      <li><b>Loss.</b> Cross-entropy between the logits and the real/attack labels. Nothing else.</li>
+      <li><b>Update.</b> Backpropagate, clip the gradient norm at 1.0, one AdamW step. The head learns 10× faster than the backbone.</li>
+      <li><b>Every 100 steps.</b> Score the source dev splits, find the equal-error threshold, and keep the model if dev error is the lowest so far.</li>
+    </ol>
+  </div>
+
+  <div class="sub" id="t-recipe">
+    <h3>The recipe</h3>
+    <div class="fig">
+      <dl class="kv">
+        <dt>Trainable</dt><dd>everything: backbone (85.7M) and head (1,538), full fine-tune</dd>
+        <dt>Head</dt><dd>new linear layer 768 → 2 on the CLS output, randomly initialised</dd>
+        <dt>Optimiser</dt><dd>AdamW, weight decay 0.05; no decay on LayerNorm, biases, LayerScale, position, CLS and register tokens</dd>
+        <dt>Learning rate</dt><dd>backbone 5 × 10⁻⁶, head 5 × 10⁻⁵</dd>
+        <dt>Schedule</dt><dd>linear warmup for 200 steps, cosine decay to 0 at step 4,000</dd>
+        <dt>Batch</dt><dd>3 real + 3 attack per source; 36 images in production</dd>
+        <dt>Steps</dt><dd>4,000, about 144,000 images seen</dd>
+        <dt>Precision</dt><dd>fp32 weights, bfloat16 autocast, gradient clipping at norm 1.0</dd>
+        <dt>Augmentation</dt><dd>flip, ±10° rotation, ±20% brightness</dd>
+        <dt>Seeds</dt><dd>0, 1, 2 for every configuration</dd>
+        <dt>Config</dt><dd><code>custom/configs/dino_ft_production.yaml</code> · code <code>custom/models_dino.py</code>, <code>custom/train.py</code></dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="sub" id="t-lr">
+    <h3>Learning-rate schedule</h3>
+    <figure class="fig">
+      <svg id="lr" viewBox="0 0 900 270" role="img" aria-label="Learning rate climbs linearly to its peak over the first 200 steps, then follows a cosine curve down to zero at step 4000. The best production checkpoint was saved at step 3300, at 10 percent of peak."></svg>
+      <figcaption>Share of the peak learning rate over a run. Backbone and head follow the same curve, at peaks of 5 × 10⁻⁶ and 5 × 10⁻⁵. The warmup stops the first, noisy gradients from the random head from disturbing the pretrained backbone; the long cosine tail lets the model settle. Hover for values.</figcaption>
+    </figure>
+  </div>
+
+  <div class="sub" id="t-select">
+    <h3>Choosing the checkpoint and the threshold</h3>
+    <figure class="fig">
+      <svg id="dev" viewBox="0 0 900 290" role="img" aria-label="Dev error of the final model's run on a log scale: 16.5 percent at step 100, under 3 percent by step 300, best 0.84 percent at step 3300."></svg>
+      <figcaption>Dev HTER of production seed 2 (the final model) every 100 steps, on a log scale. Each point is scored at that moment's own equal-error threshold on the source dev splits (1,673 videos). Hover for values.</figcaption>
+    </figure>
+    <div class="prose">
+      <p>The lowest point becomes <code>best.pth</code>. At that step we also store the threshold at which dev false-accepts and false-rejects are equal: <b>0.949</b>. Both are frozen; test data never changes them. Seed 2 was picked as the final model over seeds 0 and 1 because its best dev error was lowest (0.84% against 0.94% and 1.07%), again on dev data only.</p>
+      <p>The curve also shows the model learns fast: below 3% dev error after 300 steps, with small gains after that. Training accuracy reaches 100% long before the end.</p>
+    </div>
+  </div>
+
+  <div class="sub" id="t-tried">
+    <h3>What we tried before settling on this recipe</h3>
+    <div class="fig scroll">
+      <table>
+        <thead><tr><th>Rung</th><th>Change</th><th class="r">Mean held-out HTER</th><th class="r">Mean I/N/W HTER</th><th class="r">Held-out AUC</th><th>Outcome</th></tr></thead>
+        <tbody>
+          <tr><td>E0</td><td>FLIP-MCL baseline (CLIP ViT-B/16)</td><td class="r">17.57</td><td class="r">8.75</td><td class="r">93.95</td><td><span class="pill base">baseline</span></td></tr>
+          <tr class="hl"><td>E1</td><td>DINOv2-B/14-reg4, full fine-tune, cross-entropy on CLS</td><td class="r"><b>7.76</b></td><td class="r">10.44</td><td class="r">95.43</td><td><span class="pill kept">kept</span></td></tr>
+          <tr><td>E2</td><td>E1 + simulated print/screen/moiré (FAS-Aug) + live-patch swap (PDA)</td><td class="r">11.51</td><td class="r">11.07</td><td class="r">95.76</td><td><span class="pill drop">dropped</span></td></tr>
+          <tr><td>E3</td><td>E1 + attention-weighted patch loss</td><td class="r">8.26</td><td class="r">13.17</td><td class="r">96.04</td><td><span class="pill drop">not kept</span></td></tr>
+          <tr><td>E4</td><td>E1 + bona-fide prototype loss</td><td class="r">9.51</td><td class="r">11.76</td><td class="r">96.18</td><td><span class="pill drop">not kept</span></td></tr>
+        </tbody>
+      </table>
+      <p class="ui" style="color:var(--ink-2);font-size:14px;margin-top:10px">Screen on the 5 LODO runs, seed 0, HTER % at the source-dev threshold (lower is better). A change is kept only if it lowers mean held-out HTER by more than 1.5 points, about the size of seed noise. From <code>results/compare_screen_seeds0.md</code>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= PART 3 -->
+<section class="part" id="data">
+  <div class="part-head">
+    <span class="part-no">Part 3</span>
+    <h2>The data</h2>
+    <p>The same nine public datasets, splits and protocols as the FLIP-MCL baseline, so a difference in results comes from the model and the recipe, not the data.</p>
+  </div>
+
+  <div class="sub" id="d-sets">
+    <h3>Nine datasets</h3>
+    <div class="fig">
+      <div class="samples" id="samples"></div>
+      <figcaption>One real and one attack crop from each dataset, as the model sees them.</figcaption>
+    </div>
+    <div class="fig scroll">
+      <table>
+        <thead><tr><th>Dataset</th><th>Role</th><th class="r">Train frames (real / attack)</th><th class="r">Dev videos</th><th class="r">Test videos</th></tr></thead>
+        <tbody>
+          <tr><td>CASIA-FASD (C)</td><td>source</td><td class="r">1,020 / 5,100</td><td class="r">36</td><td class="r">360</td></tr>
+          <tr><td>MSU-MFSD (M)</td><td>source</td><td class="r">780 / 2,340</td><td class="r">16</td><td class="r">159</td></tr>
+          <tr><td>OULU-NPU (O)</td><td>source</td><td class="r">9,000 / 35,980</td><td class="r">1,350</td><td class="r">1,800</td></tr>
+          <tr><td>LCC-FASD (L)</td><td>source</td><td class="r">1,223 / 7,076</td><td class="r">342</td><td class="r">7,580</td></tr>
+          <tr><td>SiW (S)</td><td>source</td><td class="r">3,911 / 1,009</td><td class="r">109</td><td class="r">128</td></tr>
+          <tr><td>CelebA-Spoof subset (CA)</td><td>source in every run</td><td class="r">30,308 / 30,572</td><td class="r">3,207</td><td class="r">7,113</td></tr>
+          <tr><td>Replay-Attack (I)</td><td>never trained on</td><td class="r">–</td><td class="r">–</td><td class="r">280</td></tr>
+          <tr><td>NUAA (N)</td><td>never trained on</td><td class="r">–</td><td class="r">–</td><td class="r">143</td></tr>
+          <tr><td>Wild videos (W)</td><td>never trained on</td><td class="r">–</td><td class="r">–</td><td class="r">267</td></tr>
+        </tbody>
+      </table>
+      <p class="ui" style="color:var(--ink-2);font-size:14px;margin-top:10px">128,319 training frames in total, from <code>datasets/processed/manifests/</code>. A video is the unit we score; for CelebA-Spoof, LCC-FASD test and Replay-Attack each image counts as its own video. Your own real-world set (52,813 unique images) is deliberately absent: it is never used for training, model choice or thresholds.</p>
+    </div>
+  </div>
+
+  <div class="sub" id="d-protocols">
+    <h3>Two protocols</h3>
+    <div class="fig scroll">
+      <table class="matrix" id="matrix"></table>
+      <div class="legend">
+        <span><span class="cell c-src">source</span> trained on; its dev split picks the checkpoint</span>
+        <span><span class="cell c-out">held out</span> the one lab dataset this run never sees</span>
+        <span><span class="cell c-uns">unseen</span> never trained on by any run</span>
+      </div>
+    </div>
+    <div class="cols">
+      <div class="prose"><h4>Leave-one-domain-out (LODO)</h4><p>Five runs. Each trains on four of C, M, O, L, S plus CelebA-Spoof and is scored on the fifth. It answers the question a deployment cares about: how does the recipe do on a dataset it was never shown? These runs measure the recipe; they are not the model we ship.</p></div>
+      <div class="prose"><h4>Production</h4><p>One run on all six sources. This is the model we would deploy. With no lab dataset left out, its unseen-data evidence comes from I, N, W and your real-world set. Every configuration in both protocols is trained with seeds 0, 1 and 2.</p></div>
+    </div>
+  </div>
+
+  <div class="sub" id="d-sampling">
+    <h3>How often each dataset is seen</h3>
+    <figure class="fig">
+      <svg id="passes" viewBox="0 0 900 340" role="img" aria-label="Average uses of each training frame in one production run. MSU real frames are used about 15 times, CASIA real 12, SiW attack 12, LCC real 10, while CelebA-Spoof frames are used about 0.4 times."></svg>
+      <div class="legend"><span><span class="sw" style="background:var(--real)"></span>real frames</span><span><span class="sw" style="background:var(--attack)"></span>attack frames</span></div>
+      <figcaption>Every source contributes 12,000 real and 12,000 attack frames to a production run, whatever its size, so each bar is 12,000 divided by the number of frames. Small sets are repeated many times; CelebA-Spoof is not seen once in full. Hover for counts.</figcaption>
+    </figure>
+    <p class="callout">This balance is deliberate: it stops CelebA-Spoof, with 60,880 frames, from drowning out MSU, with 3,120. The price is that the model can memorise the small sets, which is part of why training accuracy reaches 100%.</p>
+  </div>
+</section>
+
+<!-- ================================================================= PART 4 -->
+<section class="part" id="final">
+  <div class="part-head">
+    <span class="part-no">Part 4</span>
+    <h2>The final model</h2>
+    <p>The DINOv2 model we evaluated as a deployment candidate is production seed 2 of the E1 recipe. It is a single file of weights plus one number, its threshold.</p>
+  </div>
+
+  <div class="sub" id="f-what">
+    <h3>What it is</h3>
+    <div class="fig">
+      <dl class="kv">
+        <dt>File</dt><dd><code>runs/Production/dino_ft_production/seed2/best.pth</code></dd>
+        <dt>Architecture</dt><dd>DINOv2 ViT-B/14 with 4 registers + linear head 768 → 2</dd>
+        <dt>Trained on</dt><dd>all six sources (C, M, O, L, S, CelebA-Spoof), recipe E1</dd>
+        <dt>Saved at</dt><dd>step 3,300 of 4,000, best dev HTER 0.84%</dd>
+        <dt>Threshold</dt><dd>P(real) ≥ 0.949 means real</dd>
+        <dt>Size</dt><dd>85.7M parameters; 343 MB in fp32, about 172 MB in fp16, about 86 MB in int8</dd>
+        <dt>Siblings</dt><dd>seeds 0 and 1 (best dev HTER 0.94% and 1.07%, thresholds 0.898 and 0.905)</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="sub" id="f-inference">
+    <h3>How it makes a decision</h3>
+    <figure class="fig">
+      <div class="scroll">
+        <svg viewBox="0 0 960 220" style="min-width:820px" role="img" aria-label="Inference: camera frame, face detection and crop, resize to 224 and normalise, DINOv2 plus head, P(real), average over the frames of a video, compare with 0.949, accept or reject.">
+          <defs><marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink-2)"/></marker></defs>
+          <g id="inf"></g>
+        </svg>
+      </div>
+      <figcaption>From camera to decision. The face crop must be made the same way as in training; a different crop or margin shifts the scores. For a video or a burst of frames the per-frame P(real) values are averaged before the threshold.</figcaption>
+    </figure>
+  </div>
+
+  <div class="sub" id="f-results">
+    <h3>How well it does</h3>
+    <figure class="fig">
+      <svg id="lodo" viewBox="0 0 900 400" role="img" aria-label="LODO HTER per test set, FLIP versus DINOv2, mean of 3 seeds. DINOv2 is much better on OULU and MSU, worse on CASIA, LCC, Replay-Attack and Wild."></svg>
+      <div class="legend"><span><span class="sw" style="background:var(--flip);border-radius:50%"></span>FLIP-MCL</span><span><span class="sw" style="background:var(--dino);border-radius:50%"></span>DINOv2 recipe E1</span></div>
+      <figcaption>The recipe on the LODO protocol, mean of 3 seeds, HTER % at the frozen dev threshold (lower is better). Top five rows: the dataset each run never saw. Bottom three: I, N and W, averaged over the five runs. Hover a dot for its value.</figcaption>
+    </figure>
+
+    <div class="fig scroll">
+      <h4>Production models on data no run was trained on</h4>
+      <table>
+        <thead><tr><th>Test set</th><th class="r">FLIP HTER</th><th class="r">DINOv2 HTER</th><th class="r">FLIP AUC</th><th class="r">DINOv2 AUC</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr><td>Replay-Attack (I)</td><td class="r"><b>10.17</b></td><td class="r">15.00</td><td class="r"><b>96.75</b></td><td class="r">92.54</td><td>DINOv2 accepts 27.5% of attacks</td></tr>
+          <tr><td>NUAA (N)</td><td class="r">6.00</td><td class="r"><b>4.00</b></td><td class="r">99.98</td><td class="r">99.92</td><td>small set, 143 videos</td></tr>
+          <tr><td>Wild videos (W)</td><td class="r"><b>6.99</b></td><td class="r">19.68</td><td class="r"><b>98.61</b></td><td class="r">95.02</td><td>DINOv2 rejects 39.4% of real people</td></tr>
+        </tbody>
+      </table>
+      <p class="ui" style="color:var(--ink-2);font-size:14px;margin-top:10px">Mean of 3 seeds, % at each model's dev threshold. From <code>results/summary_best.md</code>.</p>
+    </div>
+
+    <div class="fig scroll">
+      <h4>Your real-world set, scored once with frozen models</h4>
+      <table>
+        <thead><tr><th>Model</th><th class="r">HTER</th><th class="r">Attacks accepted</th><th class="r">Real people rejected</th><th class="r">AUC</th><th class="r">Real accepted at 1% attacks</th></tr></thead>
+        <tbody>
+          <tr class="hl"><td>DINOv2, production seed 2 (this model)</td><td class="r">11.58</td><td class="r">18.39</td><td class="r"><b>4.78</b></td><td class="r"><b>94.94</b></td><td class="r"><b>29.75</b></td></tr>
+          <tr><td>FLIP, production seed 1</td><td class="r"><b>9.52</b></td><td class="r"><b>12.54</b></td><td class="r">6.50</td><td class="r">94.51</td><td class="r">8.78</td></tr>
+          <tr><td>DINOv2, mean of 3 seeds</td><td class="r">12.50 ± 1.10</td><td class="r">19.97</td><td class="r">5.03</td><td class="r">94.92</td><td class="r">33.69</td></tr>
+          <tr><td>FLIP, mean of 3 seeds</td><td class="r">8.99 ± 0.55</td><td class="r">11.67</td><td class="r">6.31</td><td class="r">94.99</td><td class="r">8.16</td></tr>
+        </tbody>
+      </table>
+      <p class="ui" style="color:var(--ink-2);font-size:14px;margin-top:10px">49,851 real and 1,539 attack images from in-house sources, % at each model's frozen threshold. AI-generated faces (993 images) are reported separately: both models accept all of them. From <code>results/realworld/summary.md</code>.</p>
+    </div>
+  </div>
+
+  <div class="sub" id="f-reading">
+    <h3>Strengths and weaknesses</h3>
+    <div class="cols">
+      <div class="fig">
+        <h4>Where it is better than FLIP</h4>
+        <ul class="prose" style="font-size:16px">
+          <li>Held-out lab datasets: 9.0 mean HTER against FLIP's 18.2, and no collapse on OULU (9.1 against 48.7).</li>
+          <li>Strict operating points: at a 1% attack-pass rate it still accepts 30% of real people on your data; FLIP accepts 9%.</li>
+          <li>Fewer genuine users rejected on your data (4.8% against 6.5%).</li>
+        </ul>
+      </div>
+      <div class="fig">
+        <h4>Where it is worse</h4>
+        <ul class="prose" style="font-size:16px">
+          <li>Footage unlike its sources: Wild videos, Replay-Attack, and attacks in your data (18.4% accepted against 12.5%).</li>
+          <li>It memorises: training loss near 0 and accuracy 100% well before the end, helped by small sets repeated up to 15 times.</li>
+          <li>Over-confident scores: a threshold of 0.949 leaves little margin when a new camera shifts the scores.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="callout">Our reading: full fine-tuning at these settings overwrites part of DINOv2's general pretrained knowledge and fits it to six lab datasets. The planned experiments target exactly that. For now, FLIP production seed 1 stays the deployment candidate.</p>
+  </div>
+
+  <div class="sub" id="f-cost">
+    <h3>Cost on a CPU</h3>
+    <div class="fig scroll">
+      <table>
+        <thead><tr><th>Model</th><th class="r">Parameters</th><th class="r">GMACs (linear layers)</th><th class="r">4 threads</th><th class="r">72 threads</th><th class="r">fp32 file</th></tr></thead>
+        <tbody>
+          <tr><td>DINOv2 ViT-S/14 reg4</td><td class="r">21.6M</td><td class="r">5.6</td><td class="r">101 ms</td><td class="r">55 ms</td><td class="r">87 MB</td></tr>
+          <tr class="hl"><td>DINOv2 ViT-B/14 reg4 (this model)</td><td class="r">85.7M</td><td class="r">22.3</td><td class="r">293 ms</td><td class="r">176 ms</td><td class="r">343 MB</td></tr>
+          <tr><td>DINOv2 ViT-L/14 reg4</td><td class="r">303.2M</td><td class="r">79.0</td><td class="r">882 ms</td><td class="r">740 ms</td><td class="r">1,213 MB</td></tr>
+          <tr><td>FLIP image encoder (CLIP ViT-B/16)</td><td class="r">85.8M</td><td class="r">16.8</td><td class="r">188 ms</td><td class="r">117 ms</td><td class="r">343 MB</td></tr>
+        </tbody>
+      </table>
+      <p class="ui" style="color:var(--ink-2);font-size:14px;margin-top:10px">One face, plain PyTorch fp32, on this machine's 2016 Xeon E5-2697 v4. A recent CPU with ONNX Runtime and int8 weights is typically several times faster. ViT-B is the size ceiling for deployment; ViT-L would only ever be a training-time teacher.</p>
+    </div>
+  </div>
+
+  <div class="sub" id="f-next">
+    <h3>What comes next</h3>
+    <div class="fig scroll">
+      <table>
+        <thead><tr><th>Order</th><th>Experiment</th><th>What it changes</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Gentler fine-tuning (E5a LP-FT, E5b layer-wise lr decay, E5c LoRA)</td><td>Keeps more of DINOv2's pretrained features</td><td><span class="pill kept">configs ready</span></td></tr>
+          <tr><td>2</td><td>Seed soup</td><td>Averages the 3 seed models into one; no training</td><td><span class="pill kept">script ready</span></td></tr>
+          <tr><td>3</td><td>Distillation from a ViT-L teacher</td><td>Teacher used only in training; the student stays ViT-B</td><td><span class="pill base">code to write</span></td></tr>
+        </tbody>
+      </table>
+      <p class="ui" style="color:var(--ink-2);font-size:14px;margin-top:10px">Planned in <code>custom/README.md</code> ("Next experiments"), not started. Each step is kept only if mean held-out HTER improves by more than 1.5 points without making I/N/W worse. The real-world set is scored once more, on the final model only.</p>
+    </div>
+  </div>
+</section>
+
+<footer>All numbers come from the project's run folders, result files and the timm model definition as of 26 November 2026. HTER, APCER and BPCER are percentages at the frozen source-dev threshold unless stated otherwise. Sample faces are from the public datasets named above.</footer>
+</main>
+</div>
+
+<div class="tip" id="tip" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+  const NS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs, parent, text) {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  const $ = id => document.getElementById(id);
+
+  /* ---------------- tooltip (shared) */
+  const tip = $("tip");
+  function showTip(evt, value, label, color) {
+    tip.replaceChildren();
+    const b = document.createElement("b"); b.textContent = value; tip.appendChild(b);
+    if (label) {
+      const k = document.createElement("span"); k.className = "k";
+      if (color) { const i = document.createElement("i"); i.style.background = color; k.appendChild(i); }
+      k.appendChild(document.createTextNode(label)); tip.appendChild(k);
+    }
+    tip.hidden = false;
+    let x, y;
+    if (evt.clientX !== undefined && evt.type !== "focus") { x = evt.clientX; y = evt.clientY; }
+    else { const r = evt.target.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top; }
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x + 14)) + "px";
+    tip.style.top = Math.max(8, y - h - 12) + "px";
+  }
+  function hideTip() { tip.hidden = true; }
+  function hoverable(node, value, label, color) {
+    node.setAttribute("tabindex", "0");
+    node.setAttribute("aria-label", label + ": " + value);
+    node.addEventListener("pointermove", e => showTip(e, value, label, color));
+    node.addEventListener("focus", e => showTip(e, value, label, color));
+    node.addEventListener("pointerleave", hideTip);
+    node.addEventListener("blur", hideTip);
+  }
+
+  /* ---------------- hero */
+  (function () {
+    const g = $("hero-grid"), s = 260 / 16;
+    for (let i = 1; i < 16; i++) {
+      el("line", { x1: i * s, y1: 20, x2: i * s, y2: 280, stroke: "rgba(255,255,255,0.45)", "stroke-width": 0.7 }, g);
+      el("line", { x1: 0, y1: 20 + i * s, x2: 260, y2: 20 + i * s, stroke: "rgba(255,255,255,0.45)", "stroke-width": 0.7 }, g);
+    }
+    const r = $("hero-reg");
+    for (let i = 0; i < 4; i++) el("rect", { x: 38 + i * 15, y: 0, width: 12, height: 40, rx: 2, fill: "var(--dino-wash)", stroke: "var(--dino)" }, r);
+    const t = $("hero-tok");
+    for (let i = 0; i < 6; i++) el("rect", { x: 102 + i * 11, y: 0, width: 8, height: 40, rx: 1.5, fill: i === 3 ? "var(--dino)" : "var(--code-bg)", stroke: "var(--axis)", "stroke-width": 0.6 }, t);
+    el("text", { x: 172, y: 25, class: "t-s" }, t, "… 256");
+  })();
+
+  /* ---------------- overview */
+  (function () {
+    const g = $("ov");
+    const st = [
+      { x: 10, w: 104, t: "Image", s: "RGB face crop", k: "box-muted" },
+      { x: 146, w: 120, t: "Patch embedding", s: "conv 14×14, stride 14", k: "box" },
+      { x: 298, w: 130, t: "+ position", s: "+ CLS, 4 registers", k: "box" },
+      { x: 460, w: 140, t: "12 blocks", s: "attention + MLP", k: "box" },
+      { x: 632, w: 104, t: "LayerNorm", s: "take CLS", k: "box" },
+      { x: 768, w: 92, t: "Head", s: "linear 768→2", k: "box-soft" },
+      { x: 892, w: 78, t: "Softmax", s: "probability", k: "box-soft" }
+    ];
+    const shapes = ["3×224×224", "→ 256×768", "→ 261×768", "→ 261×768", "→ 768", "→ 2", "→ P(real)"];
+    const y = 70, h = 86;
+    st.forEach((b, i) => {
+      el("rect", { x: b.x, y, width: b.w, height: h, rx: 4, class: b.k }, g);
+      el("text", { x: b.x + b.w / 2, y: y + 30, "text-anchor": "middle", class: "t-b" }, g, b.t);
+      el("text", { x: b.x + b.w / 2, y: y + 48, "text-anchor": "middle", class: "t-s" }, g, b.s);
+      el("text", { x: b.x + b.w / 2, y: y + 70, "text-anchor": "middle", class: "t-code" }, g, shapes[i]);
+      if (i < st.length - 1) {
+        el("line", { x1: b.x + b.w + 3, y1: y + h / 2, x2: st[i + 1].x - 3, y2: y + h / 2, class: "wire", "marker-end": "url(#ah)" }, g);
+      }
+    });
+    // repeat bracket on blocks
+    el("path", { d: "M466 62 v-10 h128 v10", class: "wire" }, g);
+    el("text", { x: 530, y: 44, "text-anchor": "middle", class: "t-s" }, g, "× 12, same shape in and out");
+    // parameters row
+    const pr = [["0", 62], ["452,352", 206], ["196,608 + 3,840", 363], ["85,072,896", 530], ["1,536", 684], ["1,538 (ours)", 814], ["0", 931]];
+    el("text", { x: 10, y: 190, class: "t-s" }, g, "parameters");
+    pr.forEach(([v, x]) => el("text", { x, y: 214, "text-anchor": "middle", class: "t-code" }, g, v));
+    el("line", { x1: 10, y1: 197, x2: 970, y2: 197, class: "grid-l" }, g);
+  })();
+
+  /* ---------------- one block */
+  (function () {
+    const g = $("blk");
+    const cx = 330, w = 230, P = cx + w / 2 + 160;
+    const items = [
+      { y: 60, t: "LayerNorm", s: "768 → 768", p: "1,536" },
+      { y: 112, t: "Multi-head self-attention", s: "12 heads of 64 numbers", p: "2,362,368", hl: true },
+      { y: 164, t: "LayerScale", s: "× learned per-channel factor", p: "768" },
+      { y: 258, t: "LayerNorm", s: "768 → 768", p: "1,536" },
+      { y: 310, t: "MLP", s: "768 → 3,072 → GELU → 768", p: "4,722,432", hl: true },
+      { y: 362, t: "LayerScale", s: "× learned per-channel factor", p: "768" }
+    ];
+    el("text", { x: cx, y: 18, "text-anchor": "middle", class: "t-b" }, g, "tokens in: 261 × 768");
+    el("line", { x1: cx, y1: 26, x2: cx, y2: 57, class: "wire", "marker-end": "url(#ah2)" }, g);
+    items.forEach((it, i) => {
+      el("rect", { x: cx - w / 2, y: it.y, width: w, height: 38, rx: 4, class: it.hl ? "box-soft" : "box" }, g);
+      el("text", { x: cx, y: it.y + 17, "text-anchor": "middle", class: "t-b" }, g, it.t);
+      el("text", { x: cx, y: it.y + 31, "text-anchor": "middle", class: "t-s" }, g, it.s);
+      el("text", { x: P, y: it.y + 24, "text-anchor": "end", class: "t-code" }, g, it.p);
+      const next = items[i + 1];
+      if (next && i !== 2) el("line", { x1: cx, y1: it.y + 38, x2: cx, y2: next.y - 3, class: "wire", "marker-end": "url(#ah2)" }, g);
+    });
+    function add(top, cy, splitY) {
+      el("line", { x1: cx, y1: top, x2: cx, y2: cy - 15, class: "wire", "marker-end": "url(#ah2)" }, g);
+      el("circle", { cx, cy, r: 12, class: "box" }, g);
+      el("text", { x: cx, y: cy + 4.5, "text-anchor": "middle", class: "t-b", style: "font-size:14px" }, g, "+");
+      el("path", { d: `M${cx} ${splitY} H ${cx - w / 2 - 44} V ${cy} H ${cx - 16}`, class: "wire", "marker-end": "url(#ah2)" }, g);
+      el("circle", { cx, cy: splitY, r: 3, fill: "var(--ink-2)" }, g);
+      el("text", { x: cx - w / 2 - 50, y: (splitY + cy) / 2 + 4, "text-anchor": "end", class: "t-s" }, g, "skip");
+    }
+    add(202, 228, 42);
+    el("line", { x1: cx, y1: 240, x2: cx, y2: 255, class: "wire", "marker-end": "url(#ah2)" }, g);
+    add(400, 426, 248);
+    el("line", { x1: cx, y1: 438, x2: cx, y2: 450, class: "wire" }, g);
+    el("text", { x: cx, y: 466, "text-anchor": "middle", class: "t-b" }, g, "tokens out: 261 × 768, to the next block");
+    el("text", { x: P, y: 46, "text-anchor": "end", class: "t-s" }, g, "parameters per block");
+    el("text", { x: P + 30, y: 136, class: "t" }, g, "mixes information between tokens");
+    el("text", { x: P + 30, y: 334, class: "t" }, g, "processes each token on its own");
+  })();
+
+  /* ---------------- registers comparison */
+  (function () {
+    const g = $("regs");
+    function row(x0, y, title, withReg) {
+      el("text", { x: x0, y: y - 50, class: "t-b" }, g, title);
+      let x = x0;
+      el("rect", { x, y: y - 20, width: 26, height: 40, rx: 3, fill: "var(--dino)" }, g);
+      el("text", { x: x + 13, y: y + 4, "text-anchor": "middle", style: "fill:var(--surface);font-size:10px;font-weight:700" }, g, "CLS");
+      x += 32;
+      if (withReg) {
+        for (let i = 0; i < 4; i++) el("rect", { x: x + i * 14, y: y - 20, width: 11, height: 40, rx: 2, fill: "var(--dino-wash)", stroke: "var(--dino)", "stroke-width": 1.6 }, g);
+        el("text", { x: x + 26, y: y + 46, "text-anchor": "middle", class: "t-s" }, g, "registers");
+        x += 62;
+      }
+      const bad = withReg ? [] : [3, 11];
+      for (let i = 0; i < 16; i++) {
+        const isBad = bad.includes(i);
+        el("rect", { x: x + i * 20, y: isBad ? y - 32 : y - 20, width: 16, height: isBad ? 60 : 40, rx: 2,
+          fill: isBad ? "var(--attack)" : "var(--code-bg)", stroke: isBad ? "none" : "var(--axis)", "stroke-width": 0.6 }, g);
+      }
+      el("text", { x: x, y: y + 46, class: "t-s" }, g, "patch tokens (16 of 256 shown)");
+      if (!withReg) {
+        el("text", { x: x, y: y + 66, class: "t" }, g, "red: background patches used as scratch space");
+      } else {
+        el("text", { x: x, y: y + 66, class: "t" }, g, "all patches describe their pixels");
+      }
+    }
+    row(10, 90, "Without registers", false);
+    row(470, 90, "With 4 registers (our model)", true);
+    el("line", { x1: 450, y1: 30, x2: 450, y2: 220, class: "grid-l" }, g);
+    el("text", { x: 10, y: 205, class: "t-s" }, g, "token height = size of its output vector (norm)");
+  })();
+
+  /* ---------------- parameter segmented bar */
+  (function () {
+    const parts = [
+      ["MLP layers", 56669184, "var(--dino)"],
+      ["Attention", 28348416, "#6aa3e6"],
+      ["Patch embedding", 452352, "var(--ink-2)"],
+      ["Position table", 196608, "var(--muted)"],
+      ["Norms, LayerScale, tokens, head", 62210, "var(--axis)"]
+    ];
+    const total = parts.reduce((a, p) => a + p[1], 0);
+    const g = $("pbar"), W = 900, H = 28, y = 30;
+    let x = 0;
+    parts.forEach(([name, v, c], i) => {
+      const w = Math.max(3, (v / total) * W - (i < parts.length - 1 ? 2 : 0));
+      const r = el("rect", { x, y, width: w, height: H, rx: 4, fill: c }, g);
+      const pct = (100 * v / total);
+      const val = (v / 1e6).toFixed(v > 1e6 ? 1 : 2) + "M (" + (pct < 1 ? pct.toFixed(2) : pct.toFixed(0)) + "%)";
+      hoverable(r, val, name, c);
+      if (w > 120) el("text", { x: x + 10, y: y + 19, style: "fill:#ffffff;font-size:12px;font-weight:600" }, g, val);
+      x += w + 2;
+    });
+    el("text", { x: 0, y: 18, class: "t-b" }, g, "85.7 million parameters");
+    el("text", { x: W, y: 80, "text-anchor": "end", class: "t-s" }, g, "small parts: hover the thin slices at the right");
+    const lg = $("plegend");
+    parts.forEach(([name, v, c]) => {
+      const s = document.createElement("span");
+      const sw = document.createElement("span"); sw.className = "sw"; sw.style.background = c; s.appendChild(sw);
+      s.appendChild(document.createTextNode(name + " " + (v / 1e6).toFixed(v > 1e6 ? 1 : 2) + "M"));
+      lg.appendChild(s);
+    });
+  })();
+
+  /* ---------------- pretraining */
+  (function () {
+    const g = $("pre");
+    function box(x, y, w, h, t, sub, cls) {
+      el("rect", { x, y, width: w, height: h, rx: 4, class: cls || "box" }, g);
+      el("text", { x: x + w / 2, y: y + h / 2 - 3, "text-anchor": "middle", class: "t-b" }, g, t);
+      el("text", { x: x + w / 2, y: y + h / 2 + 15, "text-anchor": "middle", class: "t-s" }, g, sub);
+    }
+    box(10, 120, 110, 60, "One image", "from LVD-142M", "box-muted");
+    box(160, 40, 130, 60, "2 large crops", "most of the image");
+    box(160, 200, 130, 60, "Small crops", "local views");
+    el("path", { d: "M120 140 C 140 140, 140 70, 157 70", class: "wire", "marker-end": "url(#ah3)" }, g);
+    el("path", { d: "M120 160 C 140 160, 140 230, 157 230", class: "wire", "marker-end": "url(#ah3)" }, g);
+    box(370, 40, 180, 60, "Teacher ViT", "sees the large crops");
+    box(370, 200, 180, 60, "Student ViT", "all crops, patches masked", "box-soft");
+    el("line", { x1: 290, y1: 70, x2: 367, y2: 70, class: "wire", "marker-end": "url(#ah3)" }, g);
+    el("line", { x1: 290, y1: 230, x2: 367, y2: 230, class: "wire", "marker-end": "url(#ah3)" }, g);
+    // EMA: dashed arrow student -> teacher, label on its left
+    el("line", { x1: 460, y1: 197, x2: 460, y2: 104, class: "wire-d", "stroke-dasharray": "5 4", "marker-end": "url(#ah3)" }, g);
+    el("text", { x: 450, y: 145, "text-anchor": "end", class: "t" }, g, "teacher = moving average");
+    el("text", { x: 450, y: 161, "text-anchor": "end", class: "t" }, g, "of student weights");
+    // one loss box, three terms; teacher feeds the top, student the bottom
+    el("rect", { x: 650, y: 40, width: 240, height: 220, rx: 4, class: "box" }, g);
+    [["DINO loss on CLS", "match teacher across crops", 62], ["iBOT loss on masked patches", "predict hidden patch features", 135], ["KoLeo regulariser", "keeps features spread out", 208]]
+      .forEach(([t, sub, y]) => {
+        el("text", { x: 770, y, "text-anchor": "middle", class: "t-b" }, g, t);
+        el("text", { x: 770, y: y + 18, "text-anchor": "middle", class: "t-s" }, g, sub);
+      });
+    el("line", { x1: 662, x2: 878, y1: 105, y2: 105, class: "grid-l" }, g);
+    el("line", { x1: 662, x2: 878, y1: 178, y2: 178, class: "grid-l" }, g);
+    el("line", { x1: 550, y1: 70, x2: 647, y2: 70, class: "wire", "marker-end": "url(#ah3)" }, g);
+    el("text", { x: 598, y: 62, "text-anchor": "middle", class: "t-s" }, g, "targets");
+    el("line", { x1: 550, y1: 230, x2: 647, y2: 230, class: "wire", "marker-end": "url(#ah3)" }, g);
+    el("text", { x: 598, y: 222, "text-anchor": "middle", class: "t-s" }, g, "predictions");
+    el("text", { x: 770, y: 290, "text-anchor": "middle", class: "t-s" }, g, "gradients flow to the student only");
+  })();
+
+  /* ---------------- training loop */
+  (function () {
+    const g = $("loop");
+    const top = [
+      { x: 10, w: 150, t: "Balanced sampler", s: "36 images per step" },
+      { x: 190, w: 120, t: "Augment", s: "flip, rotate, light" },
+      { x: 340, w: 150, t: "DINOv2 + head", s: "2 logits per image", hl: true },
+      { x: 520, w: 120, t: "Cross-entropy", s: "logits vs labels" },
+      { x: 670, w: 120, t: "Backward", s: "clip grad norm 1.0" },
+      { x: 820, w: 130, t: "AdamW step", s: "two learning rates" }
+    ];
+    const y = 50, h = 64;
+    top.forEach((b, i) => {
+      el("rect", { x: b.x, y, width: b.w, height: h, rx: 4, class: b.hl ? "box-soft" : "box" }, g);
+      el("text", { x: b.x + b.w / 2, y: y + 28, "text-anchor": "middle", class: "t-b" }, g, b.t);
+      el("text", { x: b.x + b.w / 2, y: y + 46, "text-anchor": "middle", class: "t-s" }, g, b.s);
+      if (i < top.length - 1) el("line", { x1: b.x + b.w + 2, y1: y + h / 2, x2: top[i + 1].x - 3, y2: y + h / 2, class: "wire", "marker-end": "url(#ah4)" }, g);
+    });
+    // update loops back to model
+    el("path", { d: `M885 ${y + h + 2} V 150 H 415 V ${y + h + 3}`, class: "wire-d", "marker-end": "url(#ah4)" }, g);
+    el("text", { x: 650, y: 141, "text-anchor": "middle", class: "t" }, g, "updates all 85.7M weights, then repeats (4,000 times)");
+    el("text", { x: 10, y: 30, class: "t-s" }, g, "every step");
+    // bottom row
+    el("line", { x1: 10, y1: 186, x2: 950, y2: 186, class: "grid-l" }, g);
+    el("text", { x: 10, y: 210, class: "t-s" }, g, "every 100 steps");
+    const bot = [
+      { x: 10, w: 170, t: "Source dev splits", s: "1,673 videos in production" },
+      { x: 230, w: 170, t: "Score each video", s: "mean P(real) over frames" },
+      { x: 450, w: 170, t: "Equal-error threshold", s: "dev HTER at that point" },
+      { x: 670, w: 180, t: "Best so far?", s: "save best.pth + threshold" }
+    ];
+    bot.forEach((b, i) => {
+      el("rect", { x: b.x, y: 226, width: b.w, height: 64, rx: 4, class: "box" }, g);
+      el("text", { x: b.x + b.w / 2, y: 254, "text-anchor": "middle", class: "t-b" }, g, b.t);
+      el("text", { x: b.x + b.w / 2, y: 272, "text-anchor": "middle", class: "t-s" }, g, b.s);
+      if (i < bot.length - 1) el("line", { x1: b.x + b.w + 2, y1: 258, x2: bot[i + 1].x - 3, y2: 258, class: "wire", "marker-end": "url(#ah4)" }, g);
+    });
+    el("path", { d: "M415 151 V 170 H 315 V 223", class: "wire", "marker-end": "url(#ah4)", "stroke-dasharray": "4 3" }, g);
+    el("text", { x: 322, y: 205, class: "t-s" }, g, "current weights");
+  })();
+
+  /* ---------------- axis helper */
+  function axes(svg, W, H, m) { svg.setAttribute("viewBox", `0 0 ${W} ${H}`); return { l: m.l, r: W - m.r, t: m.t, b: H - m.b }; }
+  function crosshair(svg, f, X, xs, getRows) {
+    const line = el("line", { x1: 0, x2: 0, y1: f.t, y2: f.b, stroke: "var(--ink-2)", "stroke-width": 1, opacity: 0 }, svg);
+    const hit = el("rect", { x: f.l, y: f.t, width: f.r - f.l, height: f.b - f.t, fill: "transparent", tabindex: 0, "aria-label": "chart, use arrow keys" }, svg);
+    let idx = xs.length - 1;
+    function show(i, evt) {
+      idx = Math.max(0, Math.min(xs.length - 1, i));
+      const x = X(xs[idx]); line.setAttribute("x1", x); line.setAttribute("x2", x); line.setAttribute("opacity", 1);
+      const r = getRows(idx);
+      const pt = svg.createSVGPoint ? null : null;
+      const box = svg.getBoundingClientRect(); const vb = svg.viewBox.baseVal;
+      const cx = box.left + (x / vb.width) * box.width, cy = box.top + (f.t / vb.height) * box.height + 30;
+      showTip({ clientX: cx, clientY: cy, type: "pointermove" }, r[0], r[1], r[2]);
+    }
+    function nearest(evt) {
+      const box = svg.getBoundingClientRect(); const vb = svg.viewBox.baseVal;
+      const vx = (evt.clientX - box.left) / box.width * vb.width;
+      let best = 0, d = Infinity; xs.forEach((v, i) => { const dd = Math.abs(X(v) - vx); if (dd < d) { d = dd; best = i; } });
+      return best;
+    }
+    hit.addEventListener("pointermove", e => show(nearest(e), e));
+    hit.addEventListener("pointerleave", () => { line.setAttribute("opacity", 0); hideTip(); });
+    hit.addEventListener("focus", () => show(idx));
+    hit.addEventListener("blur", () => { line.setAttribute("opacity", 0); hideTip(); });
+    hit.addEventListener("keydown", e => { if (e.key === "ArrowLeft") { show(idx - 1); e.preventDefault(); } if (e.key === "ArrowRight") { show(idx + 1); e.preventDefault(); } });
+  }
+
+  /* ---------------- LR chart */
+  (function () {
+    const svg = $("lr"), f = axes(svg, 900, 270, { l: 52, r: 24, t: 18, b: 44 });
+    const X = s => f.l + s / 4000 * (f.r - f.l), Y = v => f.b - v * (f.b - f.t);
+    [0, 0.25, 0.5, 0.75, 1].forEach(v => {
+      el("line", { x1: f.l, x2: f.r, y1: Y(v), y2: Y(v), class: v ? "grid-l" : "base-l" }, svg);
+      el("text", { x: f.l - 8, y: Y(v) + 4, "text-anchor": "end", class: "t-s" }, svg, v * 100 + "%");
+    });
+    [0, 1000, 2000, 3000, 4000].forEach(s => el("text", { x: X(s), y: f.b + 18, "text-anchor": "middle", class: "t-s" }, svg, s.toLocaleString("en-US")));
+    el("text", { x: (f.l + f.r) / 2, y: f.b + 38, "text-anchor": "middle", class: "t-s" }, svg, "training step");
+    const lr = s => s < 200 ? (s + 1) / 200 : 0.5 * (1 + Math.cos(Math.PI * (s - 200) / 3800));
+    const xs = []; for (let s = 0; s <= 4000; s += 20) xs.push(s);
+    const d = xs.map((s, i) => (i ? "L" : "M") + X(s).toFixed(1) + "," + Y(lr(s)).toFixed(1)).join("");
+    el("path", { d: d + `L${X(4000)},${f.b}L${X(0)},${f.b}Z`, fill: "var(--dino)", opacity: 0.1 }, svg);
+    el("path", { d, fill: "none", stroke: "var(--dino)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    el("line", { x1: X(200), x2: X(200), y1: f.t, y2: f.b, stroke: "var(--ink-2)", "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+    el("text", { x: X(200) + 8, y: Y(0.5), class: "t halo" }, svg, "warmup ends at step 200");
+    el("line", { x1: X(3300), x2: X(3300), y1: Y(0.5) + 6, y2: Y(lr(3300)) - 8, stroke: "var(--ink-2)", "stroke-width": 1 }, svg);
+    el("circle", { cx: X(3300), cy: Y(lr(3300)), r: 5, fill: "var(--dino)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    el("text", { x: X(3300), y: Y(0.5), "text-anchor": "middle", class: "t-b" }, svg, "best checkpoint, step 3,300");
+    crosshair(svg, f, X, xs, i => {
+      const s = xs[i], v = lr(s);
+      return [Math.round(v * 100) + "% of peak", "step " + s.toLocaleString("en-US") + " · backbone " + (5 * v).toFixed(2) + "e-6 · head " + (5 * v).toFixed(2) + "e-5", "var(--dino)"];
+    });
+  })();
+
+  /* ---------------- dev curve */
+  (function () {
+    const d = [[100,16.46,90.17],[200,9.01,96.24],[300,3.34,99.44],[400,2.87,99.37],[500,2.45,99.45],[600,2.89,99.45],[700,2.15,99.63],[800,1.86,99.67],[900,1.91,99.45],[1000,2.87,99.25],[1100,1.86,99.59],[1200,1.80,99.55],[1300,2.33,99.44],[1400,1.21,99.62],[1500,1.56,99.69],[1600,1.19,99.63],[1700,1.24,99.64],[1800,1.26,99.61],[1900,1.07,99.72],[2000,1.16,99.77],[2100,2.03,99.58],[2200,1.21,99.69],[2300,1.31,99.73],[2400,1.68,99.64],[2500,1.16,99.82],[2600,1.29,99.72],[2700,1.56,99.60],[2800,0.89,99.65],[2900,1.26,99.66],[3000,1.44,99.66],[3100,1.26,99.67],[3200,1.14,99.71],[3300,0.84,99.73],[3400,1.02,99.72],[3500,0.94,99.72],[3600,0.84,99.71],[3700,0.89,99.72],[3800,1.02,99.71],[3900,1.02,99.71],[4000,0.89,99.71]];
+    const svg = $("dev"), f = axes(svg, 900, 290, { l: 52, r: 24, t: 24, b: 44 });
+    const lo = Math.log10(0.5), hi = Math.log10(20);
+    const X = s => f.l + s / 4000 * (f.r - f.l), Y = v => f.b - (Math.log10(v) - lo) / (hi - lo) * (f.b - f.t);
+    [0.5, 1, 2, 5, 10, 20].forEach(v => {
+      el("line", { x1: f.l, x2: f.r, y1: Y(v), y2: Y(v), class: v === 0.5 ? "base-l" : "grid-l" }, svg);
+      el("text", { x: f.l - 8, y: Y(v) + 4, "text-anchor": "end", class: "t-s" }, svg, v + "%");
+    });
+    [0, 1000, 2000, 3000, 4000].forEach(s => el("text", { x: X(s), y: f.b + 18, "text-anchor": "middle", class: "t-s" }, svg, s.toLocaleString("en-US")));
+    el("text", { x: (f.l + f.r) / 2, y: f.b + 38, "text-anchor": "middle", class: "t-s" }, svg, "training step");
+    const path = d.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join("");
+    el("path", { d: path, fill: "none", stroke: "var(--dino)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    el("circle", { cx: X(3300), cy: Y(0.84), r: 5, fill: "var(--dino)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    el("text", { x: X(3300), y: Y(0.84) + 22, "text-anchor": "middle", class: "t-b halo" }, svg, "best: 0.84% at step 3,300 → best.pth, threshold 0.949");
+    el("text", { x: X(100) + 10, y: Y(16.46) + 4, class: "t halo" }, svg, "16.5% at step 100");
+    crosshair(svg, f, X, d.map(p => p[0]), i => [d[i][1].toFixed(2) + "% dev HTER", "step " + d[i][0].toLocaleString("en-US") + " · dev AUC " + d[i][2].toFixed(2) + "%", "var(--dino)"]);
+  })();
+
+  /* ---------------- samples */
+  (function () {
+    const S = __SAMPLES__;
+    const names = { C: "CASIA-FASD", M: "MSU-MFSD", O: "OULU-NPU", L: "LCC-FASD", S: "SiW", CA: "CelebA-Spoof", I: "Replay-Attack", N: "NUAA", W: "Wild videos" };
+    const box = $("samples");
+    Object.keys(names).forEach(k => {
+      const d = document.createElement("div"); d.className = "ds";
+      const h = document.createElement("span"); h.textContent = names[k] + " (" + k + ")"; d.appendChild(h);
+      const pair = document.createElement("div"); pair.className = "pair";
+      [[S[k][0], "real"], [S[k][1], "attack"]].forEach(([src, lab]) => {
+        const im = document.createElement("img"); im.src = src; im.alt = names[k] + " " + lab + " sample"; im.width = 160; im.height = 160; pair.appendChild(im);
+      });
+      d.appendChild(pair);
+      const lab = document.createElement("div"); lab.className = "lab";
+      const a = document.createElement("span"); a.textContent = "real"; const b = document.createElement("span"); b.textContent = "attack";
+      lab.appendChild(a); lab.appendChild(b); d.appendChild(lab);
+      box.appendChild(d);
+    });
+  })();
+
+  /* ---------------- protocol matrix */
+  (function () {
+    const cols = ["C", "M", "O", "L", "S", "CA", "I", "N", "W"], lodo = ["C", "M", "O", "L", "S"];
+    const t = $("matrix");
+    const thead = document.createElement("thead"), hr = document.createElement("tr");
+    ["Run", ...cols].forEach(c => { const th = document.createElement("th"); th.textContent = c; hr.appendChild(th); });
+    thead.appendChild(hr); t.appendChild(thead);
+    const tb = document.createElement("tbody");
+    const rows = lodo.map(x => ["LODO, " + x + " held out", x]).concat([["Production", null]]);
+    rows.forEach(([name, out]) => {
+      const tr = document.createElement("tr");
+      const td0 = document.createElement("td"); td0.textContent = name; tr.appendChild(td0);
+      cols.forEach(c => {
+        const td = document.createElement("td"), s = document.createElement("span");
+        let k, txt;
+        if (["I", "N", "W"].includes(c)) { k = "c-uns"; txt = "unseen"; }
+        else if (c === out) { k = "c-out"; txt = "held out"; }
+        else { k = "c-src"; txt = "source"; }
+        s.className = "cell " + k; s.textContent = txt; td.appendChild(s); tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+  })();
+
+  /* ---------------- sampling passes */
+  (function () {
+    const data = [["CASIA-FASD", 1020, 5100], ["MSU-MFSD", 780, 2340], ["OULU-NPU", 9000, 35980],
+                  ["LCC-FASD", 1223, 7076], ["SiW", 3911, 1009], ["CelebA-Spoof", 30308, 30572]];
+    const svg = $("passes"), f = axes(svg, 900, 340, { l: 120, r: 64, t: 8, b: 40 });
+    const max = 16, X = v => f.l + v / max * (f.r - f.l), band = (f.b - f.t) / data.length;
+    [0, 4, 8, 12, 16].forEach(v => {
+      el("line", { x1: X(v), x2: X(v), y1: f.t, y2: f.b, class: v ? "grid-l" : "base-l" }, svg);
+      el("text", { x: X(v), y: f.b + 18, "text-anchor": "middle", class: "t-s" }, svg, v + "×");
+    });
+    el("text", { x: X(1) + 6, y: f.b + 34, class: "t-s" }, svg, "dotted line at 1× = every frame used once");
+    el("line", { x1: X(1), x2: X(1), y1: f.t, y2: f.b, stroke: "var(--ink-2)", "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+    data.forEach(([name, r, s], i) => {
+      const y0 = f.t + i * band;
+      el("text", { x: f.l - 10, y: y0 + band / 2 + 4, "text-anchor": "end", class: "t-b" }, svg, name);
+      [[r, "real", "var(--real)", 0], [s, "attack", "var(--attack)", 1]].forEach(([n, lab, c, k]) => {
+        const v = 12000 / n, bh = 14, by = y0 + band / 2 - bh - 1 + k * (bh + 2);
+        const w = Math.max(2, X(v) - X(0));
+        const d = `M${X(0)},${by} H${X(0) + w - 4} a4,4 0 0 1 4,4 V${by + bh - 4} a4,4 0 0 1 -4,4 H${X(0)} Z`;
+        const p = el("path", { d: w > 6 ? d : `M${X(0)},${by} h${w} v${bh} h${-w} Z`, fill: c }, svg);
+        el("text", { x: X(v) + 6, y: by + 11, class: "t halo" }, svg, v.toFixed(v < 1 ? 2 : 1) + "×");
+        const hit = el("rect", { x: X(0), y: by - 1, width: Math.max(w + 40, 30), height: bh + 2, class: "hit" }, svg);
+        hoverable(hit, v.toFixed(2) + "× per frame", name + " " + lab + ": " + n.toLocaleString("en-US") + " frames, 12,000 uses", c);
+      });
+    });
+  })();
+
+  /* ---------------- inference */
+  (function () {
+    const g = $("inf");
+    const st = [
+      { x: 10, w: 110, t: "Camera frame", s: "any size", k: "box-muted" },
+      { x: 150, w: 130, t: "Face detection", s: "crop the face", k: "box" },
+      { x: 310, w: 130, t: "Resize 224×224", s: "ImageNet normalise", k: "box" },
+      { x: 470, w: 130, t: "DINOv2 + head", s: "≈ 23.5 GMACs", k: "box-soft" },
+      { x: 630, w: 110, t: "P(real)", s: "per frame", k: "box" },
+      { x: 770, w: 90, t: "Average", s: "over frames", k: "box" }
+    ];
+    const y = 50, h = 64;
+    st.forEach((b, i) => {
+      el("rect", { x: b.x, y, width: b.w, height: h, rx: 4, class: b.k }, g);
+      el("text", { x: b.x + b.w / 2, y: y + 28, "text-anchor": "middle", class: "t-b" }, g, b.t);
+      el("text", { x: b.x + b.w / 2, y: y + 46, "text-anchor": "middle", class: "t-s" }, g, b.s);
+      if (i < st.length - 1) el("line", { x1: b.x + b.w + 2, y1: y + h / 2, x2: st[i + 1].x - 3, y2: y + h / 2, class: "wire", "marker-end": "url(#ah5)" }, g);
+    });
+    el("line", { x1: 862, y1: y + h / 2, x2: 890, y2: y + h / 2, class: "wire" }, g);
+    el("path", { d: `M890 ${y + h / 2} V 30 H 905`, class: "wire", "marker-end": "url(#ah5)" }, g);
+    el("path", { d: `M890 ${y + h / 2} V 150 H 905`, class: "wire", "marker-end": "url(#ah5)" }, g);
+    el("text", { x: 908, y: 26, class: "t-b", style: "fill:var(--real)" }, g, "accept");
+    el("text", { x: 908, y: 42, class: "t-s" }, g, "≥ 0.949");
+    el("text", { x: 908, y: 146, class: "t-b", style: "fill:var(--attack)" }, g, "reject");
+    el("text", { x: 908, y: 162, class: "t-s" }, g, "< 0.949");
+    el("text", { x: 10, y: 170, class: "t-s" }, g, "same crop and resize as in training; the threshold was fixed on source dev data");
+  })();
+
+  /* ---------------- LODO dumbbell */
+  (function () {
+    const rows = [["CASIA-FASD (C)", 6.33, 13.06], ["MSU-MFSD (M)", 21.83, 7.65], ["OULU-NPU (O)", 48.72, 9.06],
+                  ["LCC-FASD (L)", 6.70, 12.26], ["SiW (S)", 7.58, 3.03], null,
+                  ["Replay-Attack (I)", 10.51, 14.68], ["NUAA (N)", 7.20, 3.82], ["Wild videos (W)", 8.18, 17.41]];
+    const svg = $("lodo"), f = axes(svg, 900, 400, { l: 150, r: 40, t: 26, b: 44 });
+    const max = 60, X = v => f.l + v / max * (f.r - f.l), band = (f.b - f.t) / rows.length;
+    [0, 10, 20, 30, 40, 50, 60].forEach(v => {
+      el("line", { x1: X(v), x2: X(v), y1: f.t, y2: f.b, class: v ? "grid-l" : "base-l" }, svg);
+      el("text", { x: X(v), y: f.b + 18, "text-anchor": "middle", class: "t-s" }, svg, v + "%");
+    });
+    el("text", { x: (f.l + f.r) / 2, y: f.b + 38, "text-anchor": "middle", class: "t-s" }, svg, "HTER at the dev threshold (lower is better)");
+    el("text", { x: 0, y: 14, class: "t-s" }, svg, "held out (the run never saw it)");
+    rows.forEach((r, i) => {
+      const y = f.t + i * band + band / 2;
+      if (!r) { el("text", { x: 0, y: y + 8, class: "t-s" }, svg, "unseen by every run"); return; }
+      const [name, a, b] = r;
+      el("text", { x: f.l - 12, y: y + 4, "text-anchor": "end", class: "t-b" }, svg, name);
+      el("line", { x1: X(a), x2: X(b), y1: y, y2: y, stroke: "var(--axis)", "stroke-width": 2 }, svg);
+      [[a, "FLIP-MCL", "var(--flip)"], [b, "DINOv2", "var(--dino)"]].forEach(([v, lab, c]) => {
+        el("circle", { cx: X(v), cy: y, r: 6, fill: c, stroke: "var(--surface)", "stroke-width": 2, class: "mark" }, svg);
+        const hit = el("circle", { cx: X(v), cy: y, r: 13, class: "hit" }, svg);
+        hoverable(hit, v.toFixed(2) + "% HTER", lab + " · " + name, c);
+      });
+      const lo = Math.min(a, b), hi = Math.max(a, b);
+      el("text", { x: X(hi) + 14, y: y + 4, class: "t-s halo" }, svg, (b < a ? "DINOv2 better by " : "FLIP better by ") + (hi - lo).toFixed(1));
+    });
+  })();
+})();
+</script>

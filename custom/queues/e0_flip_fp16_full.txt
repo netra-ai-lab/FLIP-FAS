@@ -1,0 +1,8 @@
+# FLIP-MCL fp16 baseline (done)
+seeds: 0 1 2
+custom/configs/lodo_C_fp16.yaml
+custom/configs/lodo_L_fp16.yaml
+custom/configs/lodo_M_fp16.yaml
+custom/configs/lodo_O_fp16.yaml
+custom/configs/lodo_S_fp16.yaml
+custom/configs/production_fp16.yaml

@@ -1,0 +1,50 @@
+{
+ "name": "DINOv2",
+ "task": "face presentation-attack detection (liveness)",
+ "output": "p_real = P(real face); decide real if p_real >= threshold",
+ "threshold": 0.8317953050136566,
+ "threshold_source": "EER threshold on the source dev splits (not tuned on test data)",
+ "input": {
+  "name": "image",
+  "shape": [
+   "batch",
+   3,
+   224,
+   224
+  ],
+  "dtype": "float32",
+  "color": "RGB",
+  "resize": "224x224 with PIL Image.resize defaults (bicubic), on a face crop as in the training data",
+  "scale": "1/255",
+  "mean": [
+   0.485,
+   0.456,
+   0.406
+  ],
+  "std": [
+   0.229,
+   0.224,
+   0.225
+  ]
+ },
+ "arch": "vit_base_patch14_reg4_dinov2.lvd142m",
+ "params_M": 85.7,
+ "source_run": "runs/Production/dino_ft_soup_a100_production/seed0",
+ "source_sha256": "3a087541e3a027eea37e99cbdbde19d883b49de28dbc3956866d315b3d90aa05",
+ "onnx_sha256": "f4fd08b999ae5d5b4c041e2b2d425ddcf8741b0e5f770b61da659aca0273f835",
+ "onnx_MB": 327.2,
+ "opset": 17,
+ "exported": "2026-12-01",
+ "parity_on_256_source_dev_images": {
+  "CPUExecutionProvider": {
+   "max_abs_diff_vs_torch_fp32": 4.559755325317383e-06,
+   "decisions_equal_vs_torch_fp32": 1.0,
+   "decisions_equal_vs_torch_bf16_gpu": 1.0
+  },
+  "CUDAExecutionProvider": {
+   "max_abs_diff_vs_torch_fp32": 0.002293616533279419,
+   "decisions_equal_vs_torch_fp32": 1.0,
+   "decisions_equal_vs_torch_bf16_gpu": 1.0
+  }
+ }
+}

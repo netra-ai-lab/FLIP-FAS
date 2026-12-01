@@ -1,0 +1,23 @@
+# Leave-one-domain-out: train on all domains except L (+ CelebA-Spoof), test on unseen L
+name: lodo_L
+protocol: LODO
+target: L
+sources: [C, M, O, S, CA]
+dev: [C, M, O, S, CA]
+tests: [L, I, N, W]
+lr: 1.0e-6
+weight_decay: 1.0e-6
+iters: 4000
+eval_every: 100
+test_every: 500
+batch_per_class: 3
+loss_weights: {cls: 1.0, simclr: 1.0, mse: 1.0}
+ssl_mlp_dim: 4096
+ssl_emb_dim: 256
+temperature: 0.1
+amp: true
+fp16_weights: false
+loader_workers: 2
+dev_max_videos_per_ds: 600
+test_max_videos_per_ds: 1000
+seeds: [0, 1, 2]

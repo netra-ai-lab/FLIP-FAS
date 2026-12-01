@@ -1,0 +1,8 @@
+# E5b full protocol: dino_llrd, 5 LODO targets + production, 3 seeds
+seeds: 0 1 2
+custom/configs/dino_llrd_lodo_C.yaml
+custom/configs/dino_llrd_lodo_M.yaml
+custom/configs/dino_llrd_lodo_O.yaml
+custom/configs/dino_llrd_lodo_L.yaml
+custom/configs/dino_llrd_lodo_S.yaml
+custom/configs/dino_llrd_production.yaml

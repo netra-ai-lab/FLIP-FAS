@@ -1,0 +1,7 @@
+# E5a screen: dino_lpft, 5 LODO targets, seed 0
+seeds: 0
+custom/configs/dino_lpft_lodo_C.yaml
+custom/configs/dino_lpft_lodo_M.yaml
+custom/configs/dino_lpft_lodo_O.yaml
+custom/configs/dino_lpft_lodo_L.yaml
+custom/configs/dino_lpft_lodo_S.yaml

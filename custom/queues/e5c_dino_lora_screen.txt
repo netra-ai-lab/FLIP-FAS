@@ -1,0 +1,7 @@
+# E5c screen: dino_lora, 5 LODO targets, seed 0
+seeds: 0
+custom/configs/dino_lora_lodo_C.yaml
+custom/configs/dino_lora_lodo_M.yaml
+custom/configs/dino_lora_lodo_O.yaml
+custom/configs/dino_lora_lodo_L.yaml
+custom/configs/dino_lora_lodo_S.yaml
