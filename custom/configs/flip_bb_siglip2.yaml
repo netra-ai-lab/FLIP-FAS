@@ -1,0 +1,26 @@
+# E10 backbone screen (2026-12-08): new FLIP recipe (fp32, 1500 it, normal crops), only the image-text backbone changed
+name: flip_bb_siglip2
+protocol: Production
+target: all
+sources: [C, M, O, L, S, CA]
+dev: [C, M, O, L, S, CA]
+tests: [C, M, O, L, S, CA, I, N, W]
+lr: 1.0e-6
+weight_decay: 1.0e-6
+iters: 1500
+eval_every: 100
+test_every: 500
+batch_per_class: 3
+loss_weights: {cls: 1.0, simclr: 1.0, mse: 1.0}
+ssl_mlp_dim: 4096
+ssl_emb_dim: 256
+temperature: 0.1
+amp: true
+fp16_weights: false
+loader_workers: 2
+dev_max_videos_per_ds: 600
+test_max_videos_per_ds: 1000
+seeds: [0, 1, 2]
+clip_backend: open_clip
+clip_name: ViT-B-16-SigLIP2
+clip_pretrained: webli

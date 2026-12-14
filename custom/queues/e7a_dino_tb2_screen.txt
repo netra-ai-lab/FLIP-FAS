@@ -1,0 +1,7 @@
+# E7a screen: dino_tb2, 5 LODO targets, seed 0
+seeds: 0
+custom/configs/dino_tb2_lodo_C.yaml
+custom/configs/dino_tb2_lodo_M.yaml
+custom/configs/dino_tb2_lodo_O.yaml
+custom/configs/dino_tb2_lodo_L.yaml
+custom/configs/dino_tb2_lodo_S.yaml

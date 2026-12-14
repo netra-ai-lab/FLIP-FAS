@@ -1,0 +1,7 @@
+# E7f screen: FLIP fp16 + quality augmentation, 5 LODO targets, seed 0
+seeds: 0
+custom/configs/flip_q_lodo_C.yaml
+custom/configs/flip_q_lodo_M.yaml
+custom/configs/flip_q_lodo_O.yaml
+custom/configs/flip_q_lodo_L.yaml
+custom/configs/flip_q_lodo_S.yaml

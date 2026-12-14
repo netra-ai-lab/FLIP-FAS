@@ -1,0 +1,51 @@
+{
+ "name": "FLIP_v2",
+ "task": "face presentation-attack detection (liveness)",
+ "output": "p_real = P(real face); decide real if p_real >= threshold",
+ "threshold": 0.7951992750167847,
+ "threshold_source": "EER threshold on the source dev splits (not tuned on test data)",
+ "input": {
+  "name": "image",
+  "shape": [
+   "batch",
+   3,
+   224,
+   224
+  ],
+  "dtype": "float32",
+  "color": "RGB",
+  "resize": "224x224 with PIL Image.resize defaults (bicubic), on a face crop as in the training data",
+  "scale": "1/255",
+  "mean": [
+   0.485,
+   0.456,
+   0.406
+  ],
+  "std": [
+   0.229,
+   0.224,
+   0.225
+  ]
+ },
+ "arch": "CLIP ViT-B/16 (FLIP-MCL)",
+ "face_crop": "square, side = 1.2 x the larger side of the detected face box, centred on the box, black padding outside the image, resized to 224 (bicubic)",
+ "params_M": 86.2,
+ "source_run": "runs/Production/production_fp32_i1500_soup_a100/seed0",
+ "source_sha256": "06f61a477bc0a1e52262b752a035f222534ffcd51e2a13dde1fec5caaf6810f5",
+ "onnx_sha256": "6edbd64227c8a9c1a3ad232af23a5851f98debc9f38e1f2a5bc5ba33f06397a2",
+ "onnx_MB": 329.2,
+ "opset": 17,
+ "exported": "2026-12-14",
+ "parity_on_256_source_dev_images": {
+  "CPUExecutionProvider": {
+   "max_abs_diff_vs_torch_fp32": 1.6927719116210938e-05,
+   "decisions_equal_vs_torch_fp32": 1.0,
+   "decisions_equal_vs_torch_bf16_gpu": 1.0
+  },
+  "CUDAExecutionProvider": {
+   "max_abs_diff_vs_torch_fp32": 0.0019908547401428223,
+   "decisions_equal_vs_torch_fp32": 1.0,
+   "decisions_equal_vs_torch_bf16_gpu": 1.0
+  }
+ }
+}

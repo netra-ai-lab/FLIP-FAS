@@ -52,7 +52,8 @@ class DinoFAS(nn.Module):
         o = cfg.get("dino", {})
         self.o = o
         self.backbone = timm.create_model(o.get("arch", "vit_base_patch14_reg4_dinov2.lvd142m"), pretrained=True,
-                                          img_size=224, num_classes=0)
+                                          img_size=224, num_classes=0,
+                                          drop_path_rate=float(o.get("drop_path", 0.0)))
         bb = self.backbone
         D = bb.num_features
         self.npre = bb.num_prefix_tokens

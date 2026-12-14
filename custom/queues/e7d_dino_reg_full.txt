@@ -1,0 +1,8 @@
+# E7d full protocol: dino_reg, 5 LODO targets + production, 3 seeds
+seeds: 0 1 2
+custom/configs/dino_reg_lodo_C.yaml
+custom/configs/dino_reg_lodo_M.yaml
+custom/configs/dino_reg_lodo_O.yaml
+custom/configs/dino_reg_lodo_L.yaml
+custom/configs/dino_reg_lodo_S.yaml
+custom/configs/dino_reg_production.yaml

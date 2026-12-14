@@ -1,0 +1,4 @@
+# E8b diagnostic: FLIP in full precision (as the official checkpoint), 4000 and 1500 iterations, seed 0
+seeds: 0
+custom/configs/production.yaml
+custom/configs/production_fp32_i1500.yaml

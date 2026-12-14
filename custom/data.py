@@ -1,4 +1,5 @@
 """Manifest-driven datasets/loaders replacing the hard-coded src1..src5 loaders of the official code."""
+import os
 import random
 import zlib
 
@@ -17,10 +18,19 @@ MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]  # FLIP uses ImageNet s
 
 
 def load_manifest(ds, split=None):
-    df = pd.read_csv(MANIFESTS / f"{ds}.csv")
+    # FAS_MANIFESTS=<folder under datasets/processed> selects another crop set (config key `manifests`, set by
+    # train.py), e.g. manifests_aligned_p037 from custom/prep/align_faces.py. Default: manifests/.
+    mdir = MANIFESTS.parent / os.environ["FAS_MANIFESTS"] if os.environ.get("FAS_MANIFESTS") else MANIFESTS
+    df = pd.read_csv(mdir / f"{ds}.csv")
     if split is not None:
         splits = [split] if isinstance(split, str) else list(split)
         df = df[df.split.isin(splits)]
+        # FAS_MANIFESTS_EXTRA=<folder>[,<folder>]: more crop sets of the same images, added to TRAINING only
+        # (config key `manifests_extra`), e.g. normal + aligned crops mixed. Dev and test stay on the main set.
+        if splits == ["train"] and os.environ.get("FAS_MANIFESTS_EXTRA"):
+            for extra in os.environ["FAS_MANIFESTS_EXTRA"].split(","):
+                e = pd.read_csv(MANIFESTS.parent / extra / f"{ds}.csv")
+                df = pd.concat([df, e[e.split == "train"]])
     return df.reset_index(drop=True)
 
 
@@ -164,11 +174,15 @@ class FlipTransform:
     """The FLIP-MCL training transform (same ops as TrainDataset): plain view + two SimCLR views."""
     views = 3
 
-    def __init__(self):
+    def __init__(self, aug=None):
+        from custom.quality_aug import quality_aug
+        self.quality_aug, self.quality_p = quality_aug, float((aug or {}).get("quality_p", 0.0))
         self._legacy = TrainDataset.__new__(TrainDataset)
         TrainDataset.__init__(self._legacy, pd.DataFrame({"path": [], "label": []}))
 
     def __call__(self, bgr, label):
+        if self.quality_p > 0:  # channel order does not matter for these ops
+            bgr = self.quality_aug(bgr, self.quality_p)
         img = bgr.astype(np.float32)
         img = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
         if np.random.randint(2):
@@ -194,15 +208,32 @@ class DinoTransform:
         if aug.get("brightness", 0):
             ops.append(T.ColorJitter(brightness=aug["brightness"]))
         self.tf = T.Compose(ops + [T.ToTensor(), T.Normalize(MEAN, STD)])
+        # optional (all off by default, so older configs are unchanged):
+        #   quality_p   label-preserving low-resolution / blur / JPEG augmentation (custom/quality_aug.py)
+        #   crop_scale  [min, max] area share of a random near-square crop taken before resizing
+        #   resize      "area" (cv2, original) or "pil" (PIL bicubic, the resize used at evaluation and deployment)
+        from custom.quality_aug import quality_aug
+        self.quality_aug, self.quality_p = quality_aug, float(aug.get("quality_p", 0.0))
+        cs = aug.get("crop_scale")
+        self.crop = T.RandomResizedCrop(224, scale=tuple(cs), ratio=(0.9, 1.1)) if cs else None
+        self.resize = aug.get("resize", "area")
 
     def __call__(self, bgr, label):
-        rgb = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), (224, 224), interpolation=cv2.INTER_AREA)
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        if self.quality_p > 0:
+            rgb = self.quality_aug(rgb, self.quality_p)
+        if self.crop is not None:
+            rgb = np.asarray(self.crop(Image.fromarray(rgb)))
+        elif self.resize == "pil":
+            rgb = np.asarray(Image.fromarray(rgb).resize((224, 224)))
+        else:
+            rgb = cv2.resize(rgb, (224, 224), interpolation=cv2.INTER_AREA)
         rgb, label, name = self.fas_aug(rgb, label, self.p)
         return {"x": self.tf(Image.fromarray(rgb))}, label, name
 
 
 def build_transform(cfg):
-    return FlipTransform() if cfg.get("views", 3) == 3 else DinoTransform(cfg.get("aug", {}))
+    return FlipTransform(cfg.get("aug", {})) if cfg.get("views", 3) == 3 else DinoTransform(cfg.get("aug", {}))
 
 
 class BatchPlanDataset(Dataset):

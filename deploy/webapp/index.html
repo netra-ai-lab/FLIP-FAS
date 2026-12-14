@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liveness test</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --line:#e2e5ea; --fg:#1c2330; --muted:#677284; --real:#1a8a4a; --spoof:#c8372d;
+          --none:#8a93a3; --accent:#2f5bd3; --radius:10px; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+  header { background:var(--panel); border-bottom:1px solid var(--line); padding:14px 24px; display:flex; flex-wrap:wrap;
+           gap:18px; align-items:center; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:18px; margin:0 12px 0 0; }
+  label.ctl { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; }
+  select, button, input[type=number] { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=range] { width:180px; }
+  .thr { font-variant-numeric:tabular-nums; color:var(--fg); min-width:44px; display:inline-block; }
+  main { max-width:1180px; margin:0 auto; padding:20px 24px 60px; }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; }
+  .tabs button { border-radius:20px; padding:7px 16px; }
+  .tabs button.on { background:var(--fg); color:#fff; border-color:var(--fg); }
+  .drop { border:2px dashed #c4cad4; border-radius:var(--radius); background:var(--panel); padding:34px; text-align:center;
+          color:var(--muted); cursor:pointer; transition:.15s; }
+  .drop.over { border-color:var(--accent); background:#eef2fd; color:var(--accent); }
+  .drop b { color:var(--fg); }
+  .row { display:flex; gap:10px; align-items:center; margin:12px 0; flex-wrap:wrap; color:var(--muted); font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:14px; margin-top:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; display:flex; flex-direction:column; }
+  .card .media { background:#11151c; display:flex; justify-content:center; align-items:center; min-height:200px; position:relative; }
+  .card .media canvas, .card .media video { max-width:100%; max-height:320px; display:block; }
+  .card .body { padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+  .name { font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .verdict { display:flex; align-items:center; gap:10px; }
+  .badge { font-weight:600; font-size:14px; padding:3px 12px; border-radius:20px; color:#fff; text-transform:uppercase; letter-spacing:.03em; }
+  .badge.real { background:var(--real); } .badge.spoof { background:var(--spoof); } .badge.no_face, .badge.wait { background:var(--none); }
+  .score { font-variant-numeric:tabular-nums; font-size:14px; }
+  .bar { position:relative; height:10px; background:#edf0f4; border-radius:5px; }
+  .bar .fill { position:absolute; left:0; top:0; bottom:0; border-radius:5px; }
+  .bar .mark { position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--fg); }
+  .meta { font-size:12px; color:var(--muted); }
+  .faces { display:flex; gap:6px; flex-wrap:wrap; }
+  .faces figure { margin:0; text-align:center; font-size:11px; color:var(--muted); }
+  .faces img { width:64px; height:64px; border-radius:6px; display:block; border:3px solid transparent; }
+  .chart { width:100%; height:70px; }
+  .err { color:var(--spoof); font-size:13px; }
+  .spinner { width:28px; height:28px; border:3px solid #ffffff44; border-top-color:#fff; border-radius:50%; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  /* webcam */
+  .cam { display:grid; grid-template-columns:minmax(0,2fr) minmax(260px,1fr); gap:16px; }
+  @media (max-width:820px) { .cam { grid-template-columns:1fr; } }
+  .stage { position:relative; background:#11151c; border-radius:var(--radius); overflow:hidden; aspect-ratio:4/3; }
+  .stage video, .stage canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .stage .hint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#aab2c0; text-align:center; padding:20px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .big { font-size:34px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .result { border-radius:8px; padding:12px; background:#f2f4f7; }
+  .note { font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Liveness test</h1>
+  <label class="ctl">Model <select id="model"></select></label>
+  <label class="ctl">Threshold <input id="thr" type="range" min="0" max="1" step="0.005"><span class="thr" id="thrv"></span>
+    <button id="thrReset" title="Back to the threshold stored with the model">reset</button></label>
+  <span class="ctl" id="dev"></span>
+</header>
+<main>
+  <div class="tabs">
+    <button data-tab="upload" class="on">Images and videos</button>
+    <button data-tab="webcam">Webcam</button>
+  </div>
+
+  <section id="tab-upload">
+    <div class="drop" id="drop">
+      <b>Drop images or videos here</b>, or click to choose files<br>
+      <span style="font-size:13px">JPG, PNG, WebP, BMP · MP4, MOV, AVI, MKV, WebM</span>
+      <input id="files" type="file" multiple accept="image/*,video/*" hidden>
+    </div>
+    <div class="row">
+      Frames scored per video <input id="frames" type="number" min="1" max="64" value="16" style="width:70px">
+      <button id="clear">Clear results</button>
+      <span>The decision uses the threshold above; moving it relabels all results.</span>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="tab-webcam" hidden>
+    <div class="cam">
+      <div class="stage">
+        <video id="cam" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="hint" id="camHint">Press “Start camera”. The browser will ask for permission.</div>
+      </div>
+      <div class="panel">
+        <div class="row" style="margin:0">
+          <button id="camStart" class="primary">Start camera</button>
+          <button id="camStop" disabled>Stop</button>
+        </div>
+        <div>
+          <div class="note">Live (average of the last 5 frames)</div>
+          <div class="verdict"><span class="badge wait" id="liveBadge">waiting</span><span class="big" id="liveScore">–</span></div>
+          <div class="bar" style="margin-top:8px"><div class="fill" id="liveFill"></div><div class="mark" id="liveMark"></div></div>
+          <div class="meta" id="liveMeta"></div>
+        </div>
+        <div class="result">
+          <button id="check" disabled>Check for 3 seconds</button>
+          <div id="checkOut" class="note" style="margin-top:8px">Scores every frame for 3 seconds and decides on the average, like a video.</div>
+        </div>
+        <div class="note">Frames are sent to the app on this computer only and are not stored.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { models: [], model: null, thr: 0.5, results: [] };
+const fmt = (p) => p == null ? '–' : p.toFixed(3);
+const labelOf = (p) => p == null ? 'no_face' : (p >= state.thr ? 'real' : 'spoof');
+const colorOf = (l) => ({ real: 'var(--real)', spoof: 'var(--spoof)' }[l] || 'var(--none)');
+
+// ---------------------------------------------------------------- models and threshold
+async function loadModels() {
+  const r = await (await fetch('/api/models')).json();
+  state.models = r.models;
+  const sel = $('#model');
+  sel.replaceChildren(...r.models.map((m) => new Option(`${m.name}`, m.name)));
+  sel.value = r.default;
+  $('#dev').textContent = `running on ${r.device.toUpperCase()}`;
+  setModel(r.default);
+}
+function setModel(name) {
+  state.model = name;
+  setThr(state.models.find((m) => m.name === name).threshold);
+}
+function setThr(t) {
+  state.thr = +t;
+  $('#thr').value = t;
+  $('#thrv').textContent = state.thr.toFixed(3);
+  state.results.forEach(paint);
+  $('#liveMark').style.left = `${100 * state.thr}%`;
+}
+$('#model').onchange = (e) => setModel(e.target.value);
+$('#thr').oninput = (e) => setThr(e.target.value);
+$('#thrReset').onclick = () => setModel(state.model);
+
+// ---------------------------------------------------------------- tabs
+document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  $('#tab-upload').hidden = b.dataset.tab !== 'upload';
+  $('#tab-webcam').hidden = b.dataset.tab !== 'webcam';
+  if (b.dataset.tab !== 'webcam') stopCam();
+});
+
+// ---------------------------------------------------------------- upload
+const drop = $('#drop');
+drop.onclick = () => $('#files').click();
+$('#files').onchange = (e) => { handle([...e.target.files]); e.target.value = ''; };
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); handle([...e.dataTransfer.files]); };
+$('#clear').onclick = () => { state.results = []; $('#grid').replaceChildren(); };
+
+async function handle(files) {
+  for (const f of files) {
+    const isVideo = f.type.startsWith('video/') || /\.(mp4|mov|avi|mkv|webm|3gp|m4v)$/i.test(f.name);
+    const isImage = f.type.startsWith('image/') || /\.(jpe?g|png|bmp|webp|tiff?)$/i.test(f.name);
+    if (!isVideo && !isImage) continue;
+    const card = makeCard(f, isVideo);
+    $('#grid').prepend(card.el);
+    const fd = new FormData();
+    fd.append('file', f); fd.append('model', state.model);
+    if (isVideo) fd.append('frames', $('#frames').value);
+    try {
+      const res = await fetch(isVideo ? '/api/video' : '/api/image', { method: 'POST', body: fd });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.detail || res.statusText);
+      card.r = { ...j, model: state.model };
+      state.results.push(card);
+      paint(card);
+    } catch (err) {
+      card.el.querySelector('.spinner')?.remove();
+      card.body.querySelector('.verdict').innerHTML = '';
+      const e = document.createElement('div'); e.className = 'err'; e.textContent = `Error: ${err.message}`;
+      card.body.append(e);
+    }
+  }
+}
+
+function makeCard(file, isVideo) {
+  const el = document.createElement('div'); el.className = 'card';
+  const media = document.createElement('div'); media.className = 'media';
+  const url = URL.createObjectURL(file);
+  let view;
+  if (isVideo) {
+    view = document.createElement('video'); view.src = url; view.controls = true; view.muted = true;
+  } else {
+    view = document.createElement('canvas');
+    const img = new Image();
+    img.onload = () => { view.width = img.naturalWidth; view.height = img.naturalHeight; view._img = img; drawBox(card); };
+    img.src = url;
+  }
+  const sp = document.createElement('div'); sp.className = 'spinner'; sp.style.position = 'absolute';
+  media.append(view, sp);
+  const body = document.createElement('div'); body.className = 'body';
+  const name = document.createElement('div'); name.className = 'name'; name.textContent = file.name;
+  const verdict = document.createElement('div'); verdict.className = 'verdict';
+  verdict.innerHTML = '<span class="badge wait">scoring…</span>';
+  body.append(name, verdict);
+  el.append(media, body);
+  const card = { el, media, view, body, isVideo, r: null };
+  return card;
+}
+
+function drawBox(card) {
+  const c = card.view;
+  if (!c._img) return;
+  const g = c.getContext('2d');
+  g.drawImage(c._img, 0, 0);
+  if (!card.r || !card.r.box) return;
+  const [x, y, w, h] = card.r.box;
+  const lw = Math.max(2, Math.round(c.width / 200));
+  g.lineWidth = lw; g.strokeStyle = colorOf(labelOf(card.r.p_real));
+  g.strokeRect(x, y, w, h);
+}
+
+function bar(p) {
+  const b = document.createElement('div'); b.className = 'bar';
+  const fill = document.createElement('div'); fill.className = 'fill';
+  fill.style.width = `${100 * (p ?? 0)}%`; fill.style.background = colorOf(labelOf(p));
+  const m = document.createElement('div'); m.className = 'mark'; m.style.left = `${100 * state.thr}%`;
+  b.append(fill, m); return b;
+}
+
+function chart(perFrame) {
+  const pts = perFrame.filter((d) => d.p_real != null);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('class', 'chart'); svg.setAttribute('viewBox', '0 0 300 70'); svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'P(real) for each scored frame');
+  const n = perFrame.length, X = (i) => n > 1 ? 4 + 292 * i / (n - 1) : 150, Y = (p) => 64 - 58 * p;
+  const thr = document.createElementNS(svgNS, 'line');
+  thr.setAttribute('x1', 0); thr.setAttribute('x2', 300); thr.setAttribute('y1', Y(state.thr)); thr.setAttribute('y2', Y(state.thr));
+  thr.setAttribute('stroke', '#1c2330'); thr.setAttribute('stroke-dasharray', '4 3'); thr.setAttribute('stroke-width', '1');
+  svg.append(thr);
+  const idx = perFrame.map((d, i) => [d, i]).filter(([d]) => d.p_real != null);
+  if (idx.length > 1) {
+    const pl = document.createElementNS(svgNS, 'polyline');
+    pl.setAttribute('points', idx.map(([d, i]) => `${X(i)},${Y(d.p_real)}`).join(' '));
+    pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#2f5bd3'); pl.setAttribute('stroke-width', '1.5');
+    svg.append(pl);
+  }
+  idx.forEach(([d, i]) => {
+    const c = document.createElementNS(svgNS, 'circle');
+    c.setAttribute('cx', X(i)); c.setAttribute('cy', Y(d.p_real)); c.setAttribute('r', 2.6);
+    c.setAttribute('fill', colorOf(labelOf(d.p_real)));
+    const t = document.createElementNS(svgNS, 'title'); t.textContent = `frame ${d.frame}: ${fmt(d.p_real)}`; c.append(t);
+    svg.append(c);
+  });
+  return svg;
+}
+
+function paint(card) {
+  const r = card.r; if (!r) return;
+  card.el.querySelector('.spinner')?.remove();
+  const label = labelOf(r.p_real);
+  const v = card.body.querySelector('.verdict');
+  v.innerHTML = '';
+  const b = document.createElement('span'); b.className = `badge ${label}`; b.textContent = label.replace('_', ' ');
+  const s = document.createElement('span'); s.className = 'score'; s.textContent = `P(real) ${fmt(r.p_real)}`;
+  v.append(b, s);
+  card.body.querySelectorAll('.bar,.meta,.faces,.chart,.note').forEach((x) => x.remove());
+  card.body.append(bar(r.p_real));
+  const meta = document.createElement('div'); meta.className = 'meta';
+  if (card.isVideo) {
+    meta.textContent = `${r.model} · face in ${r.frames_scored} of ${r.frames_sampled} sampled frames ` +
+      `(video has ${r.frames_in_video}) · ${(r.ms / 1000).toFixed(1)} s`;
+    card.body.append(meta);
+    if (r.per_frame.length) {
+      const n = document.createElement('div'); n.className = 'note'; n.textContent = 'P(real) per sampled frame (dashed line = threshold)';
+      card.body.append(n, chart(r.per_frame));
+    }
+    const faces = document.createElement('div'); faces.className = 'faces';
+    r.faces.forEach((f) => {
+      const fig = document.createElement('figure');
+      const im = document.createElement('img'); im.src = f.img; im.alt = `face crop, frame ${f.frame}`;
+      im.style.borderColor = colorOf(labelOf(f.p_real));
+      const cap = document.createElement('figcaption'); cap.textContent = fmt(f.p_real);
+      fig.append(im, cap); faces.append(fig);
+    });
+    card.body.append(faces);
+  } else {
+    meta.textContent = `${r.model}` + (r.box ? ` · face detector confidence ${r.face_score}` : ' · no face found') +
+      ` · ${r.width}×${r.height} · ${r.ms} ms`;
+    card.body.append(meta);
+    if (r.face) {
+      const faces = document.createElement('div'); faces.className = 'faces';
+      const fig = document.createElement('figure');
+      const im = document.createElement('img'); im.src = r.face; im.alt = 'face crop given to the model';
+      const cap = document.createElement('figcaption'); cap.textContent = 'model input';
+      fig.append(im, cap); faces.append(fig); card.body.append(faces);
+    }
+    drawBox(card);
+  }
+}
+
+// ---------------------------------------------------------------- webcam
+let stream = null, running = false, recent = [], checking = null;
+const cam = $('#cam'), ov = $('#overlay');
+$('#camStart').onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) {
+    $('#camHint').textContent = `Camera not available: ${e.message}`; return;
+  }
+  cam.srcObject = stream; await cam.play();
+  $('#camHint').hidden = true; $('#camStart').disabled = true; $('#camStop').disabled = false; $('#check').disabled = false;
+  running = true; recent = []; loop();
+};
+$('#camStop').onclick = stopCam;
+function stopCam() {
+  running = false;
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null; cam.srcObject = null;
+  ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
+  $('#camHint').hidden = false; $('#camStart').disabled = false; $('#camStop').disabled = true; $('#check').disabled = true;
+}
+const grab = document.createElement('canvas');
+async function loop() {
+  while (running) {
+    if (!cam.videoWidth) { await new Promise((r) => setTimeout(r, 100)); continue; }
+    grab.width = cam.videoWidth; grab.height = cam.videoHeight;
+    grab.getContext('2d').drawImage(cam, 0, 0);
+    const blob = await new Promise((r) => grab.toBlob(r, 'image/jpeg', 0.92));
+    const fd = new FormData(); fd.append('file', blob, 'frame.jpg'); fd.append('model', state.model);
+    let j;
+    try { j = await (await fetch('/api/frame', { method: 'POST', body: fd })).json(); }
+    catch (e) { await new Promise((r) => setTimeout(r, 500)); continue; }
+    if (!running) break;
+    live(j);
+  }
+}
+function live(j) {
+  ov.width = cam.videoWidth; ov.height = cam.videoHeight;
+  const g = ov.getContext('2d'); g.clearRect(0, 0, ov.width, ov.height);
+  if (j.p_real != null) { recent.push(j.p_real); if (recent.length > 5) recent.shift(); } else recent = [];
+  if (checking) checking.push(j.p_real);
+  const p = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : null;
+  const label = labelOf(p);
+  if (j.box) {
+    const [x, y, w, h] = j.box;
+    g.lineWidth = Math.max(3, ov.width / 220); g.strokeStyle = colorOf(labelOf(j.p_real)); g.strokeRect(x, y, w, h);
+  }
+  const b = $('#liveBadge'); b.className = `badge ${label}`; b.textContent = label.replace('_', ' ');
+  $('#liveScore').textContent = fmt(p);
+  $('#liveFill').style.width = `${100 * (p ?? 0)}%`; $('#liveFill').style.background = colorOf(label);
+  $('#liveMeta').textContent = `this frame ${fmt(j.p_real)} · ${j.ms} ms on the server`;
+}
+$('#check').onclick = async () => {
+  checking = [];
+  $('#check').disabled = true;
+  $('#checkOut').textContent = 'Hold still and look at the camera…';
+  await new Promise((r) => setTimeout(r, 3000));
+  const all = checking; checking = null;
+  $('#check').disabled = !running;
+  const ps = all.filter((p) => p != null);
+  if (!ps.length) { $('#checkOut').textContent = 'No face found during the check.'; return; }
+  const p = ps.reduce((a, b) => a + b, 0) / ps.length;
+  const label = labelOf(p);
+  $('#checkOut').innerHTML = '';
+  const v = document.createElement('div'); v.className = 'verdict';
+  const b = document.createElement('span'); b.className = `badge ${label}`; b.textContent = label;
+  const s = document.createElement('span'); s.className = 'score'; s.textContent = `P(real) ${fmt(p)}`;
+  v.append(b, s);
+  const m = document.createElement('div'); m.className = 'meta';
+  m.textContent = `average of ${ps.length} frames with a face (of ${all.length}) · ${state.model}, threshold ${state.thr.toFixed(3)}`;
+  $('#checkOut').append(v, m);
+};
+
+loadModels();
+</script>
+</body>
+</html>

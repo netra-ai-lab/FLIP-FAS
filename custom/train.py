@@ -62,7 +62,13 @@ class Logger:
     def __init__(self, out_dir, mlflow=None, resume_step=None):
         path = out_dir / "metrics.jsonl"
         if resume_step is not None and path.exists():
-            keep = [l for l in path.read_text().splitlines() if l.strip() and json.loads(l)["step"] <= resume_step]
+            keep = []
+            for l in path.read_text(errors="replace").splitlines():
+                try:  # a hard power-off can leave a torn or NUL-filled last line: drop it
+                    if json.loads(l)["step"] <= resume_step:
+                        keep.append(l)
+                except (ValueError, KeyError, TypeError):
+                    pass
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text("".join(l + "\n" for l in keep))
             os.replace(tmp, path)
@@ -215,6 +221,10 @@ def main():
     amp = cfg.get("amp", True)
 
     # ---------------------------------------------------------------- data
+    if cfg.get("manifests"):  # alternative crop set (custom/prep/align_faces.py); read by data.load_manifest
+        os.environ["FAS_MANIFESTS"] = str(cfg["manifests"])
+    if cfg.get("manifests_extra"):
+        os.environ["FAS_MANIFESTS_EXTRA"] = ",".join(cfg["manifests_extra"])
     stream = build_train_stream(cfg, args.seed, start_it)
     counts = dict(stream.counts)
     dev_loader, dev_df = build_eval_loader(cfg["dev"], "dev", max_videos_per_ds=cfg.get("dev_max_videos_per_ds"))
@@ -226,6 +236,10 @@ def main():
 
     # ---------------------------------------------------------------- model
     model = build_model(cfg).cuda()
+    if cfg.get("init_from"):  # E11: start from another FLIP-MCL checkpoint (a resume overwrites this below)
+        from custom.external.adapters import safe_load
+        print("init_from:", cfg["init_from"], model.load_state_dict(safe_load(Path(__file__).resolve().parents[1] / cfg["init_from"])["state_dict"]),
+              flush=True)
     if cfg.get("model", "flip_mcl") == "flip_mcl":
         for p in model.parameters():
             p.requires_grad = True
@@ -343,7 +357,7 @@ def main():
                 model.set_iter(it)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
                 logits, aux = model.training_step(batch)
-            l_cls = F.cross_entropy(logits.float(), y)
+            l_cls = F.cross_entropy(logits.float(), y, label_smoothing=float(cfg.get("label_smoothing", 0.0)))
             loss = w.get("cls", 1.0) * l_cls
             for k, v in aux.items():
                 loss = loss + w.get(k, 1.0) * v

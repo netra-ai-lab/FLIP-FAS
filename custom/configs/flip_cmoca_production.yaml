@@ -1,0 +1,24 @@
+# E8a diagnostic (2026-12-04): our FLIP recipe on the sources of the official "I left out" checkpoint
+# (C, M, O + CelebA-Spoof; L and S dropped). Everything else = production_fp16.
+name: flip_cmoca_production
+protocol: Production
+target: all
+sources: [C, M, O, CA]
+dev: [C, M, O, CA]
+tests: [C, M, O, L, S, CA, I, N, W]
+lr: 1.0e-6
+weight_decay: 1.0e-6
+iters: 4000
+eval_every: 100
+test_every: 500
+batch_per_class: 3
+loss_weights: {cls: 1.0, simclr: 1.0, mse: 1.0}
+ssl_mlp_dim: 4096
+ssl_emb_dim: 256
+temperature: 0.1
+amp: true
+fp16_weights: true
+loader_workers: 2
+dev_max_videos_per_ds: 600
+test_max_videos_per_ds: 1000
+seeds: [0, 1, 2]

@@ -1,0 +1,9 @@
+model,ours,what,rw_rank,rw_hter,rw_auc,rw_apcer,rw_bpcer,rw_apcer5,ca_rank,ca_eer,ca_auc,ca_tpr1,ca_tpr01,ca_trained,nw_rank,nw_hter,n_hter,w_hter,i_hter,o_rank,o_mean,o_p1,o_p2,o_p3,o_p4,o_trained
+Our new FLIP,yes,"ours, CLIP ViT-B/16",3,8.94,95.82,9.7,8.2,12.8,2,1.57,99.84,97.8,86.8,yes,1,3.6,0.4,6.7,11.5,2,1.4,0.8,1.5,1.8,1.3,yes
+Our DINOv2,yes,"ours, DINOv2 ViT-B/14",4,10.85,94.24,12.0,9.7,19.4,3,4.97,98.22,41.0,4.7,yes,5,6.8,0.0,13.5,16.2,1,1.2,0.4,1.5,1.9,0.8,yes
+Official FLIP-MCL,no,"paper checkpoint, CLIP ViT-B/16",1,6.24,97.38,6.5,6.0,6.9,1,1.40,99.85,98.2,81.4,yes,2,3.6,0.4,6.9,18.5,4,6.3,8.3,4.2,4.3,8.3,yes
+MVP-FAS,no,"paper checkpoint, CLIP ViT-B/16",2,7.39,96.04,7.9,6.9,11.3,5,11.47,93.38,4.6,0.2,yes,3,4.1,0.8,7.3,trained on it,3,3.7,1.0,5.1,5.6,2.9,yes
+MiniFASNet,no,"Silent-Face, 0.9 M parameters",5,10.93,95.19,11.6,10.3,16.5,7,25.04,83.68,18.2,5.8,no,4,5.3,4.0,6.6,12.9,5,19.7,16.7,23.1,22.2,17.1,no
+ResNet-18,no,public CelebA-Spoof model,6,17.81,88.52,18.3,17.3,31.0,6,13.23,91.99,4.5,0.4,yes,6,11.1,6.0,16.2,33.4,6,29.7,21.5,36.9,32.3,27.9,no
+hairymax,no,"public CelebA-Spoof model, 0.5 M parameters",7,22.18,85.82,21.4,22.9,45.1,4,7.71,97.76,67.3,30.9,yes,7,13.0,8.0,17.9,17.1,7,35.6,39.4,31.9,31.2,40.0,no
+Tiny ViT,no,"public CelebA-Spoof model, 0.5 M parameters",8,37.74,67.69,37.4,38.1,66.3,8,43.74,59.22,2.8,0.6,yes,8,37.0,32.7,41.4,34.8,8,54.6,55.2,51.8,56.0,55.4,no

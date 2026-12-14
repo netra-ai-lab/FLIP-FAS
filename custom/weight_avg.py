@@ -93,6 +93,8 @@ def run_config(name, protocol, seeds, alphas):
 
 
 def variant_name(name, a):
+    if "_lodo_" not in name and "_production" not in name:   # e.g. production_fp32_i1500
+        return f"{name}_soup_a{round(a * 100):03d}"
     i = name.index("_lodo_") if "_lodo_" in name else name.index("_production")
     return f"{name[:i]}_soup_a{round(a * 100):03d}{name[i:]}"
 

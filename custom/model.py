@@ -27,9 +27,24 @@ from prompt_templates import real_templates, spoof_templates  # noqa: E402
 
 class FlipMCL(nn.Module):
     def __init__(self, in_dim=512, ssl_mlp_dim=4096, ssl_emb_dim=256, temperature=0.1,
-                 clip_name="ViT-B/16", fp16_weights=False):
+                 clip_name="ViT-B/16", fp16_weights=False, backend="openai", pretrained=None):
         super().__init__()
-        self.model, _ = clip.load(clip_name, device="cpu")  # cpu load -> fp32 weights
+        self._renorm = None
+        if backend == "open_clip":  # E10 backbone screen: any OpenCLIP image-text model (CLIP or SigLIP family)
+            import open_clip
+            self.model = open_clip.create_model(clip_name, pretrained=pretrained, device="cpu")
+            tokenize = open_clip.get_tokenizer(clip_name)
+            pc = open_clip.get_model_preprocess_cfg(self.model)
+            from custom.data import MEAN, STD   # the loaders normalise with these; convert to the model's own stats
+            m0, s0 = torch.tensor(MEAN).view(1, 3, 1, 1), torch.tensor(STD).view(1, 3, 1, 1)
+            m1, s1 = torch.tensor(pc["mean"]).view(1, 3, 1, 1), torch.tensor(pc["std"]).view(1, 3, 1, 1)
+            self.register_buffer("_rn_scale", s0 / s1, persistent=False)
+            self.register_buffer("_rn_shift", (m0 - m1) / s1, persistent=False)
+            self._renorm = True
+            in_dim = self.model.encode_text(tokenize(["a"])).shape[-1]
+        else:
+            self.model, _ = clip.load(clip_name, device="cpu")  # cpu load -> fp32 weights
+            tokenize = clip.tokenize
         self.fp16_weights = fp16_weights
         self._fp16_params = self._collect_fp16_params() if fp16_weights else []
         self.image_mlp = nn.Sequential(OrderedDict([
@@ -42,8 +57,9 @@ class FlipMCL(nn.Module):
             ("layer3", nn.Linear(ssl_mlp_dim, ssl_emb_dim)),
         ]))
         self.temperature = temperature
-        self.register_buffer("spoof_tokens", clip.tokenize(spoof_templates), persistent=False)
-        self.register_buffer("real_tokens", clip.tokenize(real_templates), persistent=False)
+        self.teacher_path, self._teacher = None, []   # set by build_model (cfg key `teacher`); list keeps it out of state_dict
+        self.register_buffer("spoof_tokens", tokenize(spoof_templates), persistent=False)
+        self.register_buffer("real_tokens", tokenize(real_templates), persistent=False)
         self._eval_text = None
 
     # ------------------------------------------------------------------ helpers
@@ -69,6 +85,11 @@ class FlipMCL(nn.Module):
     def round_fp16_(self):
         for p in self._fp16_params:
             p.copy_(p.half().float())
+
+    def _img(self, x):
+        if self._renorm:
+            x = x * self._rn_scale.to(x.dtype) + self._rn_shift.to(x.dtype)
+        return self.model.encode_image(x)
 
     def _class_text(self):
         """per-template embeddings: spoof [Ps,512], real [Pr,512]"""
@@ -106,7 +127,7 @@ class FlipMCL(nn.Module):
         text_features = torch.stack([spoof_t.mean(0), real_t.mean(0)], 0)
 
         b = x.shape[0]
-        feats = self.model.encode_image(torch.cat([x, x_v1, x_v2], 0))
+        feats = self._img(torch.cat([x, x_v1, x_v2], 0))
         f, a1, a2 = feats[:b], feats[b:2 * b], feats[2 * b:]
 
         cls_logits = self._logits(f, text_features)
@@ -129,7 +150,7 @@ class FlipMCL(nn.Module):
         if self._eval_text is None or self.training:
             spoof_t, real_t = self._class_text()
             self._eval_text = torch.stack([spoof_t.mean(0), real_t.mean(0)], 0)
-        return self._logits(self.model.encode_image(x), self._eval_text)
+        return self._logits(self._img(x), self._eval_text)
 
     def train(self, mode=True):
         self._eval_text = None
@@ -138,7 +159,17 @@ class FlipMCL(nn.Module):
     # ------------------------------------------------------------------ shared training interface
     def training_step(self, batch):
         logits, loss_simclr, loss_mse = self(batch["x"], batch["v1"], batch["v2"], batch["y"])
-        return logits, {"simclr": loss_simclr, "mse": loss_mse}
+        aux = {"simclr": loss_simclr, "mse": loss_mse}
+        if self.teacher_path:  # E11: match a frozen FLIP-MCL teacher's P(real) on the clean view
+            if not self._teacher:
+                from custom.external.adapters import safe_load
+                t = FlipMCL()
+                t.load_state_dict(safe_load(self.teacher_path)["state_dict"])
+                self._teacher.append(t.to(logits.device).eval().requires_grad_(False))
+            with torch.no_grad():
+                pt = F.softmax(self._teacher[0].forward_eval(batch["x"]).float(), 1)
+            aux["kd"] = -(pt * F.log_softmax(logits.float(), 1)).sum(1).mean()
+        return logits, aux
 
     def after_step(self):
         if self.fp16_weights:
@@ -151,8 +182,13 @@ class FlipMCL(nn.Module):
 def build_model(cfg):
     kind = cfg.get("model", "flip_mcl")
     if kind == "flip_mcl":
-        return FlipMCL(in_dim=512, ssl_mlp_dim=cfg.get("ssl_mlp_dim", 4096), ssl_emb_dim=cfg.get("ssl_emb_dim", 256),
-                       temperature=cfg.get("temperature", 0.1), fp16_weights=cfg.get("fp16_weights", False))
+        m = FlipMCL(in_dim=512, ssl_mlp_dim=cfg.get("ssl_mlp_dim", 4096), ssl_emb_dim=cfg.get("ssl_emb_dim", 256),
+                       temperature=cfg.get("temperature", 0.1), fp16_weights=cfg.get("fp16_weights", False),
+                       clip_name=cfg.get("clip_name", "ViT-B/16"), backend=cfg.get("clip_backend", "openai"),
+                       pretrained=cfg.get("clip_pretrained"))
+        if cfg.get("teacher"):
+            m.teacher_path = str(Path(__file__).resolve().parents[1] / cfg["teacher"])
+        return m
     if kind == "dino":
         from custom.models_dino import DinoFAS
         return DinoFAS(cfg)

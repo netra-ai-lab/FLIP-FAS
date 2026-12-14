@@ -1,0 +1,10 @@
+{
+ "ours_FLIP": 201.16403349948087,
+ "ours_DINOv2": 255.1182275001338,
+ "MiniFASNet": 26.058537000153592,
+ "hairymax_bin": 3.4727315000964154,
+ "hairymax_print-replay": 8.765998000399122,
+ "resnet18_celeba": 4.237742000441358,
+ "tinyvit_celeba": 4.226459499932389,
+ "tinyvit_celeba_gray": 3.479596500255866
+}

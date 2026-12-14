@@ -1,45 +1,43 @@
 # Netra-FAS: face anti-spoofing (liveness detection)
 
-Netra-FAS decides whether a face image shows a real person or a presentation attack: a print, a replay on a phone or tablet, or a mask. It has two frozen production models, both exported to ONNX, plus the full training and evaluation pipeline.
+Netra-FAS decides whether a face image or video shows a real person or a presentation attack: a print, a replay on a phone or tablet, or a mask. It has three models exported to ONNX, a ready-to-use predictor for images and videos, a local web app for testing, and the full training and evaluation pipeline.
 
-| model | backbone | parameters | threshold | real-world HTER |
+| model | backbone | parameters | threshold | status |
 |---|---|---|---|---|
-| **FLIP** (recommended) | CLIP ViT-B/16 image encoder, FLIP-MCL recipe | 86.2M | 0.583 | **9.48 %** |
-| DINOv2 | DINOv2 ViT-B/14 with 4 registers, 3-seed weight soup | 85.7M | 0.832 | 12.10 % |
+| **FLIP_v2** (recommended) | CLIP ViT-B/16, FLIP-MCL recipe in full precision, 1,500 steps, average of 3 seeds | 86.2M | 0.795 | newest |
+| FLIP | CLIP ViT-B/16, FLIP-MCL recipe with fp16 weights, seed 1 | 86.2M | 0.583 | previous |
+| DINOv2 | DINOv2 ViT-B/14 with 4 registers, 3-seed weight soup | 85.7M | 0.832 | previous |
 
-- **What the score means:** HTER is the mean of the share of attacks accepted and the share of real faces rejected.
-- **How it was measured:**
-  - on our held-out real-world set (49,891 real and 2,922 attack images);
-  - with the threshold chosen on the source dev splits;
-  - scored once, after the models were frozen.
-- **Full numbers:** `results/realworld/production/summary.md`.
+**FLIP_v2 against the previous FLIP**, on the real-world development part (30 % of persons and sessions, `results/rw_select.md`):
+
+| model | AUC | EER | real faces accepted at 1 % attacks accepted |
+|---|---|---|---|
+| FLIP_v2 | **97.26** | **7.26** | **50.2** |
+| FLIP (previous) | 95.49 | 9.33 | 17.5 |
+
+- FLIP_v2 has not yet been scored on the 70 % real-world hold-out. A single seed of the same recipe scored 8.9 % HTER there, against about 10.3 % for the previous FLIP.
+- On the public in-the-wild set (W) a single seed is better (6.7 % HTER against 9.7 %), and the 0.795 threshold rejects many real faces on that kind of footage. Choose the threshold on data like yours.
+- **Leaderboard** against public models, including the official FLIP-MCL checkpoints: `results/leaderboard.md`. On the CelebA-Spoof official test our FLIP is level with the official FLIP-MCL (99.84 against 99.85 AUC); on our real-world data the official checkpoint is still ahead.
 
 The ONNX files are on Hugging Face at [Netra-Lab/Netra-FAS](https://huggingface.co/Netra-Lab/Netra-FAS) (private). This repository holds the code, configs and result tables.
 
 ## Use a model
 
-The input is a face crop (as in the training data), resized to 224×224. The output is `p_real`; the face counts as real if `p_real >= threshold`.
+```bash
+pip install onnxruntime opencv-python numpy pillow
+hf download Netra-Lab/Netra-FAS --local-dir deploy        # model.onnx files (model.json is already here)
 
-```python
-import json
-import numpy as np, onnxruntime as ort
-from PIL import Image
-
-meta = json.load(open("deploy/FLIP/model.json"))
-img = Image.open("face.jpg").convert("RGB").resize((224, 224))
-x = (np.asarray(img, np.float32) / 255 - meta["input"]["mean"]) / meta["input"]["std"]
-x = x.transpose(2, 0, 1)[None].astype(np.float32)
-p = ort.InferenceSession("deploy/FLIP/model.onnx").run(None, {"image": x})[0][0]
-print("real" if p >= meta["threshold"] else "attack", p)
+python deploy/predict.py photo.jpg                      # image: real / spoof / no_face + p_real
+python deploy/predict.py clip.mp4                       # video: 16 evenly spaced frames, decided on the mean
+python deploy/predict.py folder/ --json results.json    # every image and video in a folder
+python deploy/webapp/app.py                             # web app at http://127.0.0.1:8000 (upload or webcam)
 ```
 
-**Getting the model files:**
-- Download `model.onnx` into `deploy/FLIP/` or `deploy/DINOv2/`. `model.json` (threshold, preprocessing, checksums) is already in the repo.
-- Or download both folders with `hf download Netra-Lab/Netra-FAS --local-dir deploy`.
+`deploy/predict.py` finds the largest face with YuNet, crops it the way the training data was cropped (square, 1.2 × the face box), and returns `p_real`; the face counts as real if `p_real >= threshold`. It needs no PyTorch. `deploy/README.md` has the options and the Python API (`from predict import Liveness`).
 
-**Checked:** this snippet gives the same scores as the evaluation pipeline on MSU dev images.
+**Checked:** the predictor gives the same scores as the training pipeline (largest difference 0.00005 on 200 public test crops), and the ONNX file matches PyTorch (largest difference 0.00002, all decisions equal).
 
-## Results
+## Results of the previous models
 
 **Real-world set** (`results/realworld/production/summary.md`):
 
@@ -75,7 +73,9 @@ custom/            our pipeline: data prep, training (FLIP-MCL and DINOv2), eval
   configs/         one YAML per experiment and target (generated by custom/scripts/make_configs.py)
   queues/          run lists for custom/scripts/run_all.sh (pausable and resumable)
   README.md        the full walkthrough: preprocessing, protocols, experiments, decisions
-deploy/<model>/    model.json for each production model (model.onnx is on Hugging Face)
+deploy/<model>/    model.json for each model (model.onnx is on Hugging Face)
+deploy/predict.py  image and video predictor (ONNX Runtime + OpenCV, no PyTorch)
+deploy/webapp/     local web app for testing (FastAPI)
 results/           comparison tables, real-world summaries, the DINOv2 explainer page source
 clip/ *.py data/   the upstream FLIP code (koushiksrivats/FLIP), unchanged
 docs/              upstream FLIP docs; its README is docs/FLIP_UPSTREAM_README.md
@@ -87,7 +87,7 @@ All commands run from the repository root with the project venv. `custom/README.
 
 - **Datasets:** they are not in this repository. Put them in `../../datasets`, or set `FAS_DATASETS=/path/to/datasets`. Then run the preprocessing in `custom/README.md` §1.
 - **Train a queue:** `bash custom/scripts/resume.sh custom/queues/<queue>.txt`. Pause it with `bash custom/scripts/pause.sh`.
-- **Export the production models:** `python -m custom.export_production`.
+- **Export the production models:** `python -m custom.export_production`; FLIP_v2: `python -m custom.export_production --name FLIP_v2 --run Production/production_fp32_i1500_soup_a100/seed0`.
 - **Evaluate on the real-world set:** `python -m custom.eval_production --accuracy --speed`. This set is private and not included.
 
 ## Credits and licences

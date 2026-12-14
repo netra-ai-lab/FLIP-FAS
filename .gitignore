@@ -19,3 +19,9 @@ results/realworld/**/*.csv
 
 # Built explainer page embeds dataset sample images; the source + build script are tracked
 results/pages/dinov2-model.html
+
+# Third-party baseline models (weights + cloned code), evaluation only
+/external/
+
+# Copy of custom/assets/face_detection_yunet_2023mar.onnx for the Hugging Face upload
+deploy/face_detection_yunet_2023mar.onnx

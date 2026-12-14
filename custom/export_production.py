@@ -83,8 +83,14 @@ def parity_batch(cfg, n=256):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", help="deploy/<name>; with --run exports only this model")
+    ap.add_argument("--run", help="run folder under runs/, e.g. Production/production_fp32_i1500_soup_a100/seed0")
+    a = ap.parse_args()
+    todo = {a.name: RUNS / a.run} if a.name and a.run else PRODUCTION
     DEPLOY.mkdir(exist_ok=True)
-    for name, run_dir in PRODUCTION.items():
+    for name, run_dir in todo.items():
         t0 = time.time()
         net, ck = load(run_dir)
         out = DEPLOY / name
@@ -121,12 +127,14 @@ def main():
                       "resize": "224x224 with PIL Image.resize defaults (bicubic), on a face crop as in the training data", "scale": "1/255",
                       "mean": list(MEAN), "std": list(STD)},
             "arch": cfg.get("dino", {}).get("arch") if cfg.get("model") == "dino" else "CLIP ViT-B/16 (FLIP-MCL)",
+            "face_crop": "square, side = 1.2 x the larger side of the detected face box, centred on the box, "
+                         "black padding outside the image, resized to 224 (bicubic)",
             "params_M": round(sum(p.numel() for p in net.parameters()) / 1e6, 1),
             "source_run": str(run_dir.relative_to(FLIP_ROOT)), "source_sha256": sha256(run_dir / "best.pth"),
             "onnx_sha256": sha256(onnx_path), "onnx_MB": round(onnx_path.stat().st_size / 2**20, 1),
             "opset": 17, "exported": time.strftime("%Y-%m-%d"), "parity_on_256_source_dev_images": par,
         }
-        if name == "FLIP":  # text-encoder weights are unused at inference
+        if net.flip:  # text-encoder weights are unused at inference
             meta["params_M"] = round(sum(p.numel() for p in net.model.model.visual.parameters()) / 1e6, 1)
         (out / "model.json").write_text(json.dumps(meta, indent=1))
         print(f"{name}: {onnx_path} ({meta['onnx_MB']} MB, thr {thr:.3f}) parity {json.dumps(par)} "

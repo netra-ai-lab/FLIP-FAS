@@ -1,0 +1,7 @@
+# E7c screen: dino_crop, 5 LODO targets, seed 0
+seeds: 0
+custom/configs/dino_crop_lodo_C.yaml
+custom/configs/dino_crop_lodo_M.yaml
+custom/configs/dino_crop_lodo_O.yaml
+custom/configs/dino_crop_lodo_L.yaml
+custom/configs/dino_crop_lodo_S.yaml

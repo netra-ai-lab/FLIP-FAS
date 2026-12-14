@@ -1,0 +1,5 @@
+# E10: FLIP backbone screen (fp32, 1500 it, normal crops), seed 0
+seeds: 0
+custom/configs/flip_bb_datacomp.yaml
+custom/configs/flip_bb_laion2b.yaml
+custom/configs/flip_bb_siglip2.yaml

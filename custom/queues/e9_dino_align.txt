@@ -1,0 +1,4 @@
+# E9: DINOv2 (E1 recipe) on aligned crops, seed 0: 4000 and 1500 iterations
+seeds: 0
+custom/configs/dino_align_production.yaml
+custom/configs/dino_align_i1500_production.yaml

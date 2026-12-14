@@ -1,0 +1,6 @@
+# E11: mixed crops / start from official noI / official noI as teacher, seed 0
+seeds: 0
+custom/configs/flip_mixcrop.yaml
+custom/configs/flip_warm.yaml
+custom/configs/flip_kd.yaml
+custom/configs/flip_warm_kd.yaml

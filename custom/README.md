@@ -184,3 +184,66 @@ DINOv2 beats FLIP on held-out lab datasets but loses on footage unlike its train
 - `deploy/FLIP/model.onnx` + `model.json` (production seed 1, thr 0.583) and `deploy/DINOv2/model.onnx` + `model.json` (production seed soup, thr 0.832). Export: `PY -m custom.export_production`, parity with PyTorch checked (max |Δp| < 1e-5 on CPU).
 - Real-world set scored once with the ONNX files (`PY -m custom.eval_production --accuracy`): FLIP HTER 9.48, DINOv2 soup 12.10. Speed: `--speed`. Summary: `results/realworld/production/summary.md`.
 - **Threshold calibration on the real-world set** (user request, 2026-12-01; `PY -m custom.calibrate_realworld`, `results/realworld/calibrated/summary.md`): 30 % of person/session groups for calibration, 70 % for test, 20 random splits. At the EER threshold from calibration, FLIP gets test HTER 10.34 and DINOv2 10.58, so the two are level. With at most 5 % of real faces rejected, FLIP lets fewer attacks through (13.8 % vs 18.4 %). With at most 5 % of attacks accepted, DINOv2 rejects fewer real faces (31 % vs 39 %). The real-world set is no longer untouched: future real-world numbers must use the 70 % test parts only.
+
+## External baselines (2026-12-04)
+
+Public pretrained anti-spoofing models scored with our pipeline (evaluation only, nothing trained).
+Weights and cloned repos live in `external/` (git-ignored, about 9 GB); adapters are in `custom/external/adapters.py`.
+
+```
+PY -m custom.external.crops              # once: each model's own crop rule for CA / I / N / W
+PY -m custom.eval_external               # nine public test sets -> external/eval/<model>/
+PY -m custom.eval_external_realworld     # real-world set, 30/70 protocol, test parts only
+PY -m custom.external.summary [--speed]  # results/external/summary.md
+PY -m custom.analysis_free               # results/analysis_free.md (no-training checks on the DINOv2 gap)
+```
+
+Models: MiniFASNet (Silent-Face), hairymax (2), a ResNet-18 and a tiny ViT trained on CelebA-Spoof, the four
+official FLIP-MCL MCIO 0-shot checkpoints (`docs/model_zoo.md`) and the four MVP-FAS Protocol 1 checkpoints.
+C / M / O / L / S and the real-world set exist only as ready-made face crops, so wide-crop models are handicapped
+there (`~` in the tables); `*` marks a dataset the model was trained on.
+Main result: the official FLIP-MCL checkpoints reach AUC 97.2-97.6 / HTER 6.0-7.5 on the real-world test parts,
+against 94.5 / 10.3 (our FLIP) and 94.4 / 10.6 (our DINOv2). The cause has not been tested yet.
+
+## E7 robustness screen (2026-12-04): nothing kept
+
+Seed-0 LODO screen, table in `results/compare_e7_seeds0.md`. Mean held-out / mean unseen HTER %:
+
+| recipe | change | held-out | unseen I/N/W | kept |
+|---|---|---|---|---|
+| E1 dino_ft | (reference) | 7.76 | 10.44 | |
+| E7a dino_tb2 | train only the last 2 blocks | 18.12 | 24.39 | no |
+| E7b dino_q | low-quality augmentation (`aug.quality_p: 0.5`) | 11.36 | 13.08 | no |
+| E7c dino_crop | crop jitter (`aug.crop_scale: [0.6, 1.0]`) | 10.10 | 9.30 | no (only change that helps unseen) |
+| E7d dino_reg | label smoothing 0.1 + drop-path 0.1 | 11.37 | 15.35 | no |
+| E0 FLIP | (reference) | 17.57 | 8.75 | |
+| E7f flip_q | FLIP + low-quality augmentation | 19.21 | 10.98 | no |
+
+## E8: why do the official FLIP-MCL checkpoints win on the real-world set? (started 2026-12-04)
+
+Public sets do not show the gap (N/W AUC: ours 99.3, official 98.5-99.1), and the official "I left out" checkpoint
+was trained on C, M, O + CelebA-Spoof only, a subset of our sources. So recipes are compared on a fixed
+real-world development part: `python -m custom.rw_select --runs <protocol/run/seed>` (30 % of persons/sessions =
+calibration groups of split 0; the other 70 % is not read and stays the judge; no training on either part).
+- E8a `flip_cmoca_production` (queue `e8a_flip_cmoca.txt`): our FLIP recipe on C, M, O + CA only.
+- Next suspect if E8a does not close the gap: data preparation (official = MTCNN detect + align, 2 frames per video).
+
+### E8 results so far (2026-12-08), real-world development part (AUC / EER / TPR@FPR=1 %)
+
+| model | seeds | mean AUC | mean EER | mean TPR@FPR=1 % |
+|---|---|---|---|---|
+| official FLIP-MCL, 4 checkpoints | – | 97.89 | 6.60 | 46.5 |
+| production_fp16 (frozen recipe) | 0-2 | 96.04 | 8.86 | 23.3 |
+| E8a flip_cmoca_production (C, M, O, CA only) | 0-1 | 94.05 | 13.18 | 32.6 |
+| E8b production (fp32, 4000 it) | 0 | 96.65 | 8.11 | 33.4 |
+| E8b production_fp32_i1500 (fp32, 1500 it) | 0-2 | 97.00 | 7.81 | 44.8 |
+| E8c flip_align_fp32_i1500 (same, aligned crops) | 0-2 | 97.38 | 7.50 | 55.7 |
+
+- The official checkpoints are fp32 (weights off the fp16 grid) and were saved at epoch 14 (~1400 it).
+  fp32 + 1500 it beats the frozen fp16 recipe on all three seeds; 4000 it in fp32 drifts (I, W, CA thresholds).
+- Aligned crops: `python -m custom.prep.align_faces` -> `datasets/processed/aligned_p037/` +
+  `manifests_aligned_p037/`; config key `manifests: manifests_aligned_p037`. Helps on 2 of 3 seeds and at the
+  strict operating point, but public W gets worse (HTER 6.7-12.3 -> 13.7-23.7) and aligning the incoming
+  real-world image at test time hurts (AUC 94.5). C / M / O / L / S have no un-cropped frames, so their chips
+  have a black surround. Our OULU source is face-masked (black background); dropping it does not help.
+- No single source hurts: LODO checkpoints without C / M / O / L / S score 96.22 / 96.62 / 95.29 / 95.07 / 96.37.

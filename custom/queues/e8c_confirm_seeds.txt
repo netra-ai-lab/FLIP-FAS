@@ -1,0 +1,4 @@
+# E8c confirmation: aligned crops vs stored crops, FLIP fp32 1500 it, seeds 1 2 (seed 0 already done)
+seeds: 1 2
+custom/configs/flip_align_fp32_i1500.yaml
+custom/configs/production_fp32_i1500.yaml
