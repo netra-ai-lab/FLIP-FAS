@@ -51,17 +51,23 @@ class Liveness:
             ort.preload_dlls()
         self.sess = ort.InferenceSession(str(model_dir / "model.onnx"), so, providers=providers)
         self.input = self.sess.get_inputs()[0].name
-        self.det = cv2.FaceDetectorYN.create(str(detector), "", (320, 320), min_face_score, 0.3, 5000)
+        self.detector_path, self.min_face_score = str(detector), min_face_score
+        self.det = self.new_detector()
         self.crop_scale = crop_scale
 
     # ------------------------------------------------------------------ face
-    def detect(self, bgr):
+    def new_detector(self):
+        """A separate YuNet instance (one per thread: cv2 detectors are not thread-safe)."""
+        return cv2.FaceDetectorYN.create(self.detector_path, "", (320, 320), self.min_face_score, 0.3, 5000)
+
+    def detect(self, bgr, det=None):
         """(x, y, w, h, score) of the largest confident face, or None."""
+        det = det or self.det
         h, w = bgr.shape[:2]
         s = 640 / max(h, w) if max(h, w) > 640 else 1.0      # detect on a downscaled copy
         small = cv2.resize(bgr, (round(w * s), round(h * s))) if s != 1.0 else bgr
-        self.det.setInputSize((small.shape[1], small.shape[0]))
-        _, faces = self.det.detect(small)
+        det.setInputSize((small.shape[1], small.shape[0]))
+        _, faces = det.detect(small)
         if faces is None or len(faces) == 0:
             return None
         f = max(faces, key=lambda r: r[2] * r[3] * r[-1])

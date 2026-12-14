@@ -50,3 +50,17 @@ Upload images and videos (drag and drop, several at once) or use the webcam (liv
 "Check for 3 seconds" button that decides on the average like a video). Switch model and move the
 threshold in the header; all results are relabelled at once. Listens on this computer only; uploads and
 webcam frames are scored in memory and not stored.
+
+### Evaluate a folder
+
+The "Evaluate a folder" tab takes a folder path on this computer and scores every image and video in it.
+Labels come from folder names: the first folder below the pasted path named like `real`, `live`, `genuine`,
+`bonafide` or `true` marks real faces, and one named like `fake`, `spoof`, `attack`, `print`, `replay`, `mask`,
+`photo` or `screen` marks attacks (word lists: `REAL_WORDS` / `ATTACK_WORDS` in `webapp/app.py`). That folder
+and the one below it form the group in the breakdown (e.g. `fake/print`).
+
+It shows HTER, APCER, BPCER, accuracy, AUC, EER, ISO ACER (worst attack group), the ROC curve, the score
+distribution, the confusion matrix, operating points (real accepted at 10 % ... 0.1 % attacks accepted), a
+per-group table and the worst errors with thumbnails, and can download per-file scores (CSV) and the metrics
+(JSON). Every number follows the threshold slider. Tick "already face crops" for folders of face crops.
+Speed on the GPU: about 100 images per second, or 0.7 s per video at 8 frames.

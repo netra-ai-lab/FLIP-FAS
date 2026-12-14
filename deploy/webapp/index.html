@@ -59,6 +59,27 @@
   .big { font-size:34px; font-weight:600; font-variant-numeric:tabular-nums; }
   .result { border-radius:8px; padding:12px; background:#f2f4f7; }
   .note { font-size:12px; color:var(--muted); }
+  /* evaluation */
+  .evform { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .evform input[type=text] { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; width:100%; font-family:ui-monospace,monospace; font-size:14px; }
+  .prog { height:8px; background:#edf0f4; border-radius:4px; overflow:hidden; } .prog div { height:100%; background:var(--accent); width:0; transition:width .3s; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:16px 0; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:12px 14px; min-width:0; }
+  .kpi .k { font-size:12px; color:var(--muted); } .kpi .v { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .kpi .s { font-size:12px; color:var(--muted); }
+  .two { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:14px; margin-bottom:14px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; min-width:0; }
+  .box h3 { margin:0 0 4px; font-size:15px; } .box .note { margin-bottom:8px; }
+  table.t { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
+  table.t th { text-align:left; color:var(--muted); font-weight:500; border-bottom:1px solid var(--line); padding:6px 8px; }
+  table.t td { border-bottom:1px solid var(--line); padding:6px 8px; } table.t td.n, table.t th.n { text-align:right; }
+  .tscroll { overflow-x:auto; max-height:420px; overflow-y:auto; }
+  .cm td { text-align:center; padding:10px; font-size:15px; } .cm .good { background:#e5f4ea; } .cm .bad { background:#fbe7e5; }
+  .errs { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; }
+  .errs figure { margin:0; font-size:11px; color:var(--muted); word-break:break-all; }
+  .errs img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:6px; background:#11151c; display:block; }
+  .svgc { width:100%; height:auto; display:block; }
+  .tip { position:absolute; pointer-events:none; background:#fff; border:1px solid var(--line); box-shadow:0 4px 14px #0002; border-radius:6px; padding:4px 8px; font-size:12px; }
 </style>
 </head>
 <body>
@@ -73,6 +94,7 @@
   <div class="tabs">
     <button data-tab="upload" class="on">Images and videos</button>
     <button data-tab="webcam">Webcam</button>
+    <button data-tab="eval">Evaluate a folder</button>
   </div>
 
   <section id="tab-upload">
@@ -115,6 +137,25 @@
       </div>
     </div>
   </section>
+  <section id="tab-eval" hidden>
+    <div class="evform">
+      <label class="ctl" style="flex-direction:column;align-items:stretch;gap:4px;color:var(--fg)">Folder on this computer
+        <input type="text" id="evPath" placeholder="/home/you/data/test_set" spellcheck="false"></label>
+      <div class="row" style="margin:0">
+        Frames per video <input id="evFrames" type="number" min="1" max="64" value="8" style="width:70px">
+        <label class="ctl"><input type="checkbox" id="evCrops"> files are already face crops (skip face detection)</label>
+        <label class="ctl">Only the first <input id="evLimit" type="number" min="0" value="0" style="width:90px"> files (0 = all)</label>
+      </div>
+      <div class="row" style="margin:0">
+        <button id="evStart" class="primary">Run evaluation</button>
+        <button id="evCancel" disabled>Cancel</button>
+        <span id="evMsg"></span>
+      </div>
+      <div class="prog"><div id="evBar"></div></div>
+      <div class="note">Labels come from folder names. The first folder below the pasted path named like <b>real, live, genuine, bonafide, true</b> marks real faces; one named like <b>fake, spoof, attack, print, replay, mask, photo, screen</b> marks attacks. That folder and the one below it form the group in the breakdown, for example <code>fake/print</code>. Files without such a folder are scored but left out of the metrics. Uses the model and threshold chosen at the top; moving the threshold updates every number.</div>
+    </div>
+    <div id="evOut"></div>
+  </section>
 </main>
 
 <script>
@@ -143,6 +184,7 @@ function setThr(t) {
   $('#thr').value = t;
   $('#thrv').textContent = state.thr.toFixed(3);
   state.results.forEach(paint);
+  if (window.ev && ev.files) renderEval();
   $('#liveMark').style.left = `${100 * state.thr}%`;
 }
 $('#model').onchange = (e) => setModel(e.target.value);
@@ -154,6 +196,7 @@ document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
   $('#tab-upload').hidden = b.dataset.tab !== 'upload';
   $('#tab-webcam').hidden = b.dataset.tab !== 'webcam';
+  $('#tab-eval').hidden = b.dataset.tab !== 'eval';
   if (b.dataset.tab !== 'webcam') stopCam();
 });
 
@@ -381,6 +424,228 @@ $('#check').onclick = async () => {
   m.textContent = `average of ${ps.length} frames with a face (of ${all.length}) · ${state.model}, threshold ${state.thr.toFixed(3)}`;
   $('#checkOut').append(v, m);
 };
+
+// ---------------------------------------------------------------- folder evaluation
+window.ev = null;
+const pct = (x, d = 1) => x == null || isNaN(x) ? '–' : (100 * x).toFixed(d) + ' %';
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); }
+  kids.forEach((k) => e.append(k)); return e;
+}
+$('#evStart').onclick = async () => {
+  const fd = new FormData();
+  fd.append('path', $('#evPath').value); fd.append('model', state.model); fd.append('frames', $('#evFrames').value);
+  fd.append('crops', $('#evCrops').checked ? 'true' : 'false'); fd.append('limit', $('#evLimit').value || '0');
+  $('#evMsg').textContent = 'Scanning the folder…'; $('#evOut').replaceChildren(); $('#evBar').style.width = '0';
+  let r, j;
+  try { r = await fetch('/api/eval/start', { method: 'POST', body: fd }); j = await r.json(); }
+  catch (e) { $('#evMsg').textContent = `Error: ${e.message}`; return; }
+  if (!r.ok) { $('#evMsg').textContent = `Error: ${j.detail}`; return; }
+  window.ev = { id: j.id, info: j };
+  $('#evStart').disabled = true; $('#evCancel').disabled = false;
+  $('#evMsg').textContent = `${j.total} files: ${j.real} real, ${j.attack} attack, ${j.total - j.labelled} without a label folder.`;
+  poll();
+};
+$('#evCancel').onclick = () => ev && fetch(`/api/eval/cancel/${ev.id}`, { method: 'POST' });
+async function poll() {
+  const id = ev.id;
+  while (ev && ev.id === id) {
+    const s = await (await fetch(`/api/eval/status/${id}`)).json();
+    $('#evBar').style.width = `${100 * s.done / s.total}%`;
+    const rate = s.done / Math.max(s.elapsed, 0.01), eta = (s.total - s.done) / Math.max(rate, 1e-6);
+    if (s.state === 'running') {
+      $('#evMsg').textContent = `${s.done} / ${s.total} files · ${rate.toFixed(1)} per second · about ${Math.ceil(eta / 60)} min left`;
+      await new Promise((r) => setTimeout(r, 1000)); continue;
+    }
+    $('#evStart').disabled = false; $('#evCancel').disabled = true;
+    if (s.state === 'error') { $('#evMsg').textContent = `Error: ${s.error}`; return; }
+    if (s.state === 'cancelled') { $('#evMsg').textContent = `Cancelled after ${s.done} files.`; return; }
+    const full = await (await fetch(`/api/eval/status/${id}?results=1`)).json();
+    Object.assign(ev, full); ev.files.forEach((f, i) => f.i = i);
+    $('#evMsg').textContent = `Done: ${s.total} files in ${s.elapsed < 90 ? Math.round(s.elapsed) + ' s' : (s.elapsed / 60).toFixed(1) + ' min'}.`;
+    renderEval(); return;
+  }
+}
+
+// metrics (accept as real if p >= thr): APCER = attacks accepted, BPCER = real rejected
+function auc(pos, neg) {
+  const all = pos.map((p) => [p, 1]).concat(neg.map((p) => [p, 0])).sort((a, b) => a[0] - b[0]);
+  let r = 0, i = 0, sumPos = 0;
+  while (i < all.length) { let j = i; while (j < all.length && all[j][0] === all[i][0]) j++;
+    const avg = (i + j + 1) / 2; for (let k = i; k < j; k++) if (all[k][1]) sumPos += avg; i = j; }
+  return (sumPos - pos.length * (pos.length + 1) / 2) / (pos.length * neg.length);
+}
+function at(pos, neg, t) {
+  const apcer = neg.filter((p) => p >= t).length / neg.length, bpcer = pos.filter((p) => p < t).length / pos.length;
+  return { apcer, bpcer, hter: (apcer + bpcer) / 2 };
+}
+function eer(pos, neg) {
+  const ts = [...new Set(pos.concat(neg))].sort((a, b) => a - b);
+  let best = { d: 2 };
+  // walk thresholds with two sorted arrays for speed
+  const P = [...pos].sort((a, b) => a - b), N = [...neg].sort((a, b) => a - b);
+  let ip = 0, iN = 0;
+  for (const t of ts) {
+    while (ip < P.length && P[ip] < t) ip++; while (iN < N.length && N[iN] < t) iN++;
+    const bp = ip / P.length, ap = (N.length - iN) / N.length, d = Math.abs(ap - bp);
+    if (d < best.d) best = { d, t, eer: (ap + bp) / 2 };
+  }
+  return best;
+}
+function tprAt(pos, neg, fpr) {
+  const att = [...neg].sort((a, b) => b - a), k = Math.floor(fpr * att.length);
+  const t = k < att.length ? att[k] : -Infinity;
+  return { tpr: pos.filter((p) => p > t).length / pos.length, t };
+}
+function roc(pos, neg) {
+  const ts = [...new Set(pos.concat(neg))].sort((a, b) => b - a), P = [...pos].sort((a, b) => b - a), N = [...neg].sort((a, b) => b - a);
+  const pts = [[0, 0]]; let ip = 0, iN = 0;
+  for (const t of ts) { while (ip < P.length && P[ip] >= t) ip++; while (iN < N.length && N[iN] >= t) iN++; pts.push([iN / N.length, ip / P.length]); }
+  return pts;
+}
+
+function svgEl(tag, a = {}) { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; }
+function rocChart(pos, neg, thr) {
+  const W = 360, H = 300, m = { l: 44, r: 12, t: 10, b: 36 }, w = W - m.l - m.r, h = H - m.t - m.b;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'svgc', role: 'img', 'aria-label': 'ROC curve: real faces accepted against attacks accepted' });
+  const X = (x) => m.l + w * x, Y = (y) => m.t + h * (1 - y);
+  for (let k = 0; k <= 4; k++) {
+    svg.append(svgEl('line', { x1: X(k / 4), x2: X(k / 4), y1: Y(0), y2: Y(1), stroke: '#eef0f3' }), svgEl('line', { x1: X(0), x2: X(1), y1: Y(k / 4), y2: Y(k / 4), stroke: '#eef0f3' }));
+    const tx = svgEl('text', { x: X(k / 4), y: H - 20, 'text-anchor': 'middle', 'font-size': 11, fill: '#677284' }); tx.textContent = `${k * 25}%`; svg.append(tx);
+    const ty = svgEl('text', { x: m.l - 6, y: Y(k / 4) + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#677284' }); ty.textContent = `${k * 25}%`; svg.append(ty);
+  }
+  const lx = svgEl('text', { x: X(0.5), y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#677284' }); lx.textContent = 'attacks accepted (APCER)'; svg.append(lx);
+  const ly = svgEl('text', { x: 11, y: Y(0.5), 'text-anchor': 'middle', 'font-size': 11, fill: '#677284', transform: `rotate(-90 11 ${Y(0.5)})` }); ly.textContent = 'real accepted'; svg.append(ly);
+  svg.append(svgEl('line', { x1: X(0), y1: Y(0), x2: X(1), y2: Y(1), stroke: '#c9ced6', 'stroke-dasharray': '4 3' }));
+  const pts = roc(pos, neg);
+  svg.append(svgEl('polyline', { points: pts.map(([x, y]) => `${X(x)},${Y(y)}`).join(' '), fill: 'none', stroke: '#2f5bd3', 'stroke-width': 2 }));
+  const a = at(pos, neg, thr);
+  svg.append(svgEl('circle', { cx: X(a.apcer), cy: Y(1 - a.bpcer), r: 5, fill: '#1c2330' }));
+  return svg;
+}
+function histChart(pos, neg, thr) {
+  const W = 360, H = 300, m = { l: 40, r: 12, t: 10, b: 36 }, w = W - m.l - m.r, h = H - m.t - m.b, B = 25;
+  const bins = (arr) => { const c = new Array(B).fill(0); arr.forEach((p) => c[Math.min(B - 1, Math.floor(p * B))]++); return c.map((x) => x / Math.max(arr.length, 1)); };
+  const cp = bins(pos), cn = bins(neg), mx = Math.max(...cp, ...cn, 0.01);
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'svgc', role: 'img', 'aria-label': 'Distribution of P(real) for real faces and attacks' });
+  const X = (x) => m.l + w * x, Y = (y) => m.t + h * (1 - y / mx);
+  for (let k = 0; k <= 4; k++) { const tx = svgEl('text', { x: X(k / 4), y: H - 20, 'text-anchor': 'middle', 'font-size': 11, fill: '#677284' }); tx.textContent = (k / 4).toFixed(2); svg.append(tx); }
+  const lx = svgEl('text', { x: X(0.5), y: H - 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#677284' }); lx.textContent = 'P(real)'; svg.append(lx);
+  const ty = svgEl('text', { x: m.l - 6, y: m.t + 10, 'text-anchor': 'end', 'font-size': 11, fill: '#677284' }); ty.textContent = pct(mx, 0); svg.append(ty);
+  svg.append(svgEl('line', { x1: X(0), x2: X(1), y1: Y(0), y2: Y(0), stroke: '#c9ced6' }));
+  [[cn, '#c8372d'], [cp, '#1a8a4a']].forEach(([c, col]) => c.forEach((v, i) => {
+    if (v > 0) svg.append(svgEl('rect', { x: X(i / B) + 1, y: Y(v), width: w / B - 2, height: Y(0) - Y(v), fill: col, 'fill-opacity': 0.55 }));
+  }));
+  svg.append(svgEl('line', { x1: X(thr), x2: X(thr), y1: m.t, y2: Y(0), stroke: '#1c2330', 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
+  [['real', '#1a8a4a', 0], ['attack', '#c8372d', 1]].forEach(([n, c, k]) => {
+    svg.append(svgEl('rect', { x: X(0.02) + k * 70, y: m.t + 2, width: 10, height: 10, fill: c, 'fill-opacity': 0.55 }));
+    const t = svgEl('text', { x: X(0.02) + 14 + k * 70, y: m.t + 11, 'font-size': 11, fill: '#1c2330' }); t.textContent = n; svg.append(t);
+  });
+  return svg;
+}
+
+function renderEval() {
+  const out = $('#evOut'); out.replaceChildren();
+  const F = ev.files, thr = state.thr;
+  const scored = F.filter((f) => f.label != null && f.p_real != null);
+  const pos = scored.filter((f) => f.label === 1).map((f) => f.p_real), neg = scored.filter((f) => f.label === 0).map((f) => f.p_real);
+  const noFace = F.filter((f) => f.status === 'no_face'), bad = F.filter((f) => f.status === 'cannot read');
+  if (ev.model !== state.model) out.append(el('div', { class: 'err', text: `These results are for ${ev.model}. Run the evaluation again to score with ${state.model}.` }));
+  if (!pos.length || !neg.length) {
+    out.append(el('div', { class: 'box', text: `Scored ${scored.length} labelled files (${pos.length} real, ${neg.length} attack). Both real and attack files are needed for the metrics; check the folder names.` }));
+  }
+  const a = pos.length && neg.length ? at(pos, neg, thr) : null;
+  const E = a ? eer(pos, neg) : null, A = a ? auc(pos, neg) : null;
+  const correct = pos.filter((p) => p >= thr).length + neg.filter((p) => p < thr).length;
+  // ISO ACER: worst attack group
+  const groups = {};
+  scored.forEach((f) => { (groups[f.group] ??= { label: f.label, ps: [] }).ps.push(f.p_real); });
+  const attackGroups = Object.entries(groups).filter(([, g]) => g.label === 0);
+  const worstApcer = attackGroups.length ? Math.max(...attackGroups.map(([, g]) => g.ps.filter((p) => p >= thr).length / g.ps.length)) : null;
+  const kpi = (k, v, s) => el('div', { class: 'kpi' }, el('div', { class: 'k', text: k }), el('div', { class: 'v', text: v }), el('div', { class: 's', text: s || '' }));
+  if (a) {
+    out.append(el('div', { class: 'kpis' },
+      kpi('HTER', pct(a.hter, 2), 'mean of the two errors below'),
+      kpi('Attacks accepted (APCER)', pct(a.apcer, 2), `${neg.filter((p) => p >= thr).length} of ${neg.length}`),
+      kpi('Real rejected (BPCER)', pct(a.bpcer, 2), `${pos.filter((p) => p < thr).length} of ${pos.length}`),
+      kpi('Accuracy', pct(correct / scored.length, 2), `${correct} of ${scored.length}`),
+      kpi('AUC', pct(A, 2), 'threshold-free'),
+      kpi('EER', pct(E.eer, 2), `at threshold ${E.t.toFixed(3)}`),
+      kpi('ACER (ISO)', pct((worstApcer + a.bpcer) / 2, 2), 'worst attack group + BPCER')));
+    const thrRow = el('div', { class: 'row' }, el('span', { text: `Threshold ${thr.toFixed(3)} (move it at the top).` }));
+    const b1 = el('button', { text: `Use the EER threshold (${E.t.toFixed(3)})` }); b1.onclick = () => setThr(E.t);
+    const b2 = el('button', { text: `Use ${state.model}'s own threshold` }); b2.onclick = () => setModel(state.model);
+    const bc = el('button', { text: 'Download scores (CSV)' }); bc.onclick = downloadCsv;
+    const bj = el('button', { text: 'Download metrics (JSON)' }); bj.onclick = () => downloadJson({ pos, neg, a, E, A, worstApcer });
+    thrRow.append(b1, b2, bc, bj); out.append(thrRow);
+
+    // ROC + histogram
+    out.append(el('div', { class: 'two' },
+      el('div', { class: 'box' }, el('h3', { text: 'ROC curve' }), el('div', { class: 'note', text: 'Dot = current threshold.' }), rocChart(pos, neg, thr)),
+      el('div', { class: 'box' }, el('h3', { text: 'Score distribution' }), el('div', { class: 'note', text: 'Share of each class per P(real) bin; dashed line = threshold.' }), histChart(pos, neg, thr))));
+
+    // confusion matrix + operating points
+    const cm = el('table', { class: 't cm' });
+    const tp = pos.filter((p) => p >= thr).length, fn = pos.length - tp, fp = neg.filter((p) => p >= thr).length, tn = neg.length - fp;
+    cm.innerHTML = '<tr><th></th><th>decided real</th><th>decided attack</th></tr>';
+    const r1 = el('tr', {}, el('th', { text: `real (${pos.length})` }), el('td', { class: 'good', text: tp }), el('td', { class: 'bad', text: fn }));
+    const r2 = el('tr', {}, el('th', { text: `attack (${neg.length})` }), el('td', { class: 'bad', text: fp }), el('td', { class: 'good', text: tn }));
+    cm.append(r1, r2);
+    const op = el('table', { class: 't' });
+    op.innerHTML = '<tr><th>attacks accepted at most</th><th class="n">real accepted</th><th class="n">threshold</th></tr>';
+    [0.1, 0.05, 0.01, 0.005, 0.001].forEach((f) => { const r = tprAt(pos, neg, f);
+      op.append(el('tr', {}, el('td', { text: pct(f, f < 0.01 ? 1 : 0) }), el('td', { class: 'n', text: pct(r.tpr) }), el('td', { class: 'n', text: isFinite(r.t) ? r.t.toFixed(4) : '–' }))); });
+    [0.01, 0.05].forEach((b) => { const P = [...pos].sort((x, y) => x - y), t = P[Math.min(P.length - 1, Math.floor(b * P.length))];
+      op.append(el('tr', {}, el('td', { text: `real rejected ≈ ${pct(b, 0)}: attacks accepted` }), el('td', { class: 'n', text: pct(neg.filter((p) => p >= t).length / neg.length) }), el('td', { class: 'n', text: t.toFixed(4) }))); });
+    out.append(el('div', { class: 'two' },
+      el('div', { class: 'box' }, el('h3', { text: 'Confusion matrix' }), el('div', { class: 'note', text: `At threshold ${thr.toFixed(3)}.` }), cm),
+      el('div', { class: 'box' }, el('h3', { text: 'Operating points' }), el('div', { class: 'note', text: 'Thresholds chosen on this folder itself, so these are optimistic.' }), op)));
+  }
+
+  // per group
+  const gt = el('table', { class: 't' });
+  gt.innerHTML = '<tr><th>group</th><th>label</th><th class="n">files</th><th class="n">no face</th><th class="n">mean P(real)</th><th class="n">decided real</th><th class="n">error</th></tr>';
+  const allGroups = {}; F.forEach((f) => { (allGroups[f.group] ??= { label: f.label, ps: [], n: 0, nf: 0 }); const g = allGroups[f.group]; g.n++; if (f.p_real != null) g.ps.push(f.p_real); else g.nf++; });
+  Object.entries(allGroups).sort((x, y) => (x[1].label ?? 2) - (y[1].label ?? 2) || x[0].localeCompare(y[0])).forEach(([name, g]) => {
+    const acc = g.ps.filter((p) => p >= thr).length / Math.max(g.ps.length, 1);
+    const err = g.label === 1 ? 1 - acc : g.label === 0 ? acc : null;
+    const tr = el('tr', {}, el('td', { text: name }), el('td', { text: g.label === 1 ? 'real' : g.label === 0 ? 'attack' : 'no label' }),
+      el('td', { class: 'n', text: g.n }), el('td', { class: 'n', text: g.nf }),
+      el('td', { class: 'n', text: g.ps.length ? (g.ps.reduce((s, p) => s + p, 0) / g.ps.length).toFixed(3) : '–' }),
+      el('td', { class: 'n', text: g.ps.length ? pct(acc) : '–' }), el('td', { class: 'n', text: err == null || !g.ps.length ? '–' : pct(err) }));
+    if (err != null && err > 0.2) tr.lastChild.style.color = 'var(--spoof)';
+    gt.append(tr);
+  });
+  out.append(el('div', { class: 'box', style: 'margin-bottom:14px' }, el('h3', { text: 'By group' }),
+    el('div', { class: 'note', text: 'Error = attacks accepted for attack groups, real faces rejected for real groups.' }), el('div', { class: 'tscroll' }, gt)));
+
+  // worst errors
+  const worst = (arr, n) => arr.slice(0, n).map((f) => el('figure', {}, el('img', { src: `/api/eval/file/${ev.id}/${f.i}`, loading: 'lazy', alt: f.rel }),
+    el('figcaption', { text: `${f.p_real.toFixed(3)} · ${f.rel}` })));
+  const fa = scored.filter((f) => f.label === 0 && f.p_real >= thr).sort((x, y) => y.p_real - x.p_real);
+  const fr = scored.filter((f) => f.label === 1 && f.p_real < thr).sort((x, y) => x.p_real - y.p_real);
+  out.append(el('div', { class: 'two' },
+    el('div', { class: 'box' }, el('h3', { text: `Attacks accepted (${fa.length})` }), el('div', { class: 'note', text: 'Highest P(real) first; up to 24 shown.' }), el('div', { class: 'errs' }, ...worst(fa, 24))),
+    el('div', { class: 'box' }, el('h3', { text: `Real faces rejected (${fr.length})` }), el('div', { class: 'note', text: 'Lowest P(real) first; up to 24 shown.' }), el('div', { class: 'errs' }, ...worst(fr, 24)))));
+
+  out.append(el('div', { class: 'note', text: `${ev.total} files from ${ev.root} · model ${ev.model} · ${ev.crops ? 'treated as face crops' : 'face detection on'} · ${ev.frames} frames per video · ` +
+    `${noFace.length} with no face found and ${bad.length} unreadable (left out of the metrics) · ${F.filter((f) => f.label == null).length} without a label folder.` }));
+}
+function save(name, text, type) {
+  const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove();
+}
+function downloadCsv() {
+  const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+  const rows = ['file,type,label,group,p_real,decision,status,frames_scored'].concat(ev.files.map((f) => [q(f.rel), f.type, f.label ?? '', q(f.group), f.p_real ?? '',
+    f.p_real == null ? '' : (f.p_real >= state.thr ? 'real' : 'attack'), f.status, f.frames ?? ''].join(',')));
+  save(`liveness_eval_${ev.model}.csv`, rows.join('\n'), 'text/csv');
+}
+function downloadJson({ pos, neg, a, E, A, worstApcer }) {
+  save(`liveness_metrics_${ev.model}.json`, JSON.stringify({ folder: ev.root, model: ev.model, threshold: state.thr, n_real: pos.length, n_attack: neg.length,
+    HTER: a.hter, APCER: a.apcer, BPCER: a.bpcer, ACER_iso: (worstApcer + a.bpcer) / 2, AUC: A, EER: E.eer, EER_threshold: E.t,
+    TPR_at_FPR: Object.fromEntries([0.1, 0.05, 0.01, 0.005, 0.001].map((f) => [f, tprAt(pos, neg, f).tpr])) }, null, 1), 'application/json');
+}
 
 loadModels();
 </script>
